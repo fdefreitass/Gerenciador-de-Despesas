@@ -169,4 +169,11 @@ object Api {
   val m=j.getJSONArray("months");val g=j.getJSONArray("categories");val t=j.getJSONObject("totals")
   return FinancialReport(java.time.LocalDate.parse(j.getString("start")),java.time.LocalDate.parse(j.getString("end_exclusive")),java.time.LocalDate.parse(j.getString("prior_start")),(0 until m.length()).map{i->val x=m.getJSONObject(i);ProjectionMonth(java.time.LocalDate.parse(x.getString("month")),x.getLong("income"),x.getLong("expense"),x.getLong("realized"),x.getLong("projected"),x.getLong("cumulative"),x.getInt("entries"))},(0 until g.length()).map{i->val x=g.getJSONObject(i);ReportCategory(x.getString("category"),x.getLong("current_cents"),x.getLong("settled_cents"),x.getLong("prior_cents"))},t.getLong("income"),t.getLong("expense"),t.getLong("settled_income"),t.getLong("settled_expense"),t.getLong("entries"))
  }
+
+ suspend fun alerts(s:Session,days:Int):AlertSnapshot{
+  require(days in listOf(3,7,15))
+  val j=JSONObject(request("/rest/v1/rpc/financial_alerts","POST",valid(s),JSONObject().put("p_today",java.time.LocalDate.now().toString()).put("p_days",days)))
+  val a=j.getJSONArray("alerts")
+  return AlertSnapshot(j.getLong("total"),(0 until a.length()).map{i->val x=a.getJSONObject(i);FinancialAlert(x.getString("id"),x.getString("kind"),x.getString("severity"),x.getString("title"),x.getString("due_date"),x.getLong("amount"),x.getLong("items"))})
+ }
 }
