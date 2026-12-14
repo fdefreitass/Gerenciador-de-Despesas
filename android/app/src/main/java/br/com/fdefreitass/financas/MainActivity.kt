@@ -6,6 +6,12 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,12 +37,16 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   Api.init(applicationContext)
-  setContent { MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF193D2B),background=Color(0xFFF6F7F4),surface=Color.White)){
-   Surface(Modifier.fillMaxSize()){ App(lifecycle) {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))} }
-  }}
+  val preferences=getSharedPreferences("analista_visual",MODE_PRIVATE)
+  setContent {
+   var dark by remember{mutableStateOf(preferences.getBoolean("dark",false))}
+   AnalistaTheme(dark){
+    Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){App(lifecycle,{dark=!dark;preferences.edit().putBoolean("dark",dark).apply()}){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))}}
+   }
+  }
  }
 }
-@Composable private fun App(lifecycle:Lifecycle,openWeb:()->Unit){
+@Composable private fun App(lifecycle:Lifecycle,toggleTheme:()->Unit,openWeb:()->Unit){
  var session by remember {mutableStateOf<Session?>(null)}
  var restoring by remember{mutableStateOf(true)}
  var restoreError by remember{mutableStateOf(false)}
@@ -52,18 +62,20 @@ class MainActivity:ComponentActivity(){
    Text("Não foi possível restaurar sua sessão.");Button(onClick={attempt++}){Text("Tentar novamente")}
    TextButton(onClick={Api.forget();restoreError=false}){Text("Entrar novamente")}
   }
-  s==null->Login(openWeb){session=it}
-  else->key(s.userId){Dashboard(s,lifecycle){Api.forget();session=null}}
+  s==null->Login(openWeb,toggleTheme){session=it}
+  else->key(s.userId){Dashboard(s,lifecycle,toggleTheme){Api.forget();session=null}}
  }
 }
-@Composable private fun Login(openWeb:()->Unit,onLogin:(Session)->Unit){
+@Composable private fun Login(openWeb:()->Unit,toggleTheme:()->Unit,onLogin:(Session)->Unit){
  var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
  Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-  Spacer(Modifier.height(36.dp)); Text("MINHAS FINANÇAS  •  ALPHA",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-  Text("Seu dinheiro, com clareza.",style=MaterialTheme.typography.headlineLarge)
-  Text("Entre com a mesma conta da versão web.")
+  Spacer(Modifier.height(36.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){AnalistaBrand();QuickIcon("sun","Alternar tema",toggleTheme)}
+  Spacer(Modifier.height(22.dp))
+  Text("Sua vida financeira, com inteligência.",style=MaterialTheme.typography.headlineLarge)
+  Text("Controle, planeje e evolua. Entre com a mesma conta da versão web.",color=MaterialTheme.colorScheme.onSurfaceVariant)
   OutlinedTextField(email,{email=it},label={Text("E-mail")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),modifier=Modifier.fillMaxWidth(),enabled=!busy)
   OutlinedTextField(password,{password=it},label={Text("Senha")},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth(),enabled=!busy)
   Button(onClick={scope.launch{busy=true;error="";try{val s=Api.login(email.trim(),password);password="";onLogin(s)}catch(e:CancellationException){throw e}catch(e:Exception){error="Não foi possível entrar. Confira suas credenciais, a confirmação do e-mail e a conexão."}finally{busy=false}}},enabled=!busy&&email.isNotBlank()&&password.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Entrando…" else "Entrar")}
@@ -74,13 +86,13 @@ class MainActivity:ComponentActivity(){
 }
 @Composable private fun Choice(label:String, selected:String, values:List<Pair<String,String>>, enabled:Boolean=true,onChange:(String)->Unit){
  var expanded by remember{mutableStateOf(false)}
- Column{Text(label,style=MaterialTheme.typography.labelMedium);Box{
+ Column{Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant);Box{
   OutlinedButton(onClick={expanded=true},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(values.firstOrNull{it.first==selected}?.second?:selected)}
   DropdownMenu(expanded,{expanded=false}){values.forEach{v->DropdownMenuItem(text={Text(v.second)},onClick={expanded=false;onChange(v.first)})}}
  }}
 }
 private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro","credit_card" to "Cartão de crédito","other" to "Outros")
-@Composable private fun Dashboard(s:Session,lifecycle:Lifecycle,onLogout:()->Unit){
+@Composable private fun Dashboard(s:Session,lifecycle:Lifecycle,toggleTheme:()->Unit,onLogout:()->Unit){
  var month by remember{mutableStateOf(YearMonth.now())}
  var data by remember{mutableStateOf<MonthData?>(null)}
  var loadedMonth by remember{mutableStateOf<YearMonth?>(null)}
@@ -99,6 +111,9 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var sourceName by remember{mutableStateOf("")};var sourceKind by remember{mutableStateOf("bank")}
  var revision by remember{mutableIntStateOf(0)}
  var tab by remember{mutableIntStateOf(0)}
+ var hidden by remember{mutableStateOf(false)}
+ val scroll=rememberScrollState()
+ LaunchedEffect(tab){scroll.scrollTo(0)}
  var search by remember{mutableStateOf("")};var kindFilter by remember{mutableStateOf("")};var statusFilter by remember{mutableStateOf("")};var sourceFilter by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(true)};var saving by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
@@ -122,22 +137,36 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  val available=data!=null&&loadedMonth==month
  val expenses=rows.filter{it.kind=="expense"}.sumOf{it.cents}
  val income=rows.filter{it.kind=="income"}.sumOf{it.cents}
- fun addEntry(){draft=Draft(date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())}
+ fun addEntry(kind:String="expense"){error="";draft=Draft(kind=kind,category=categories.getValue(kind).first(),date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())}
  fun editEntry(r:Entry){draft=r.draft()}
  fun settle(r:Entry){scope.launch{saving=true;error="";try{Api.save(s,r.draft().copy(status="settled"));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}
- Scaffold(containerColor=Color(0xFFF6F7F4),bottomBar={NavigationBar(containerColor=Color.White){
-  listOf("⌂" to "Início","≡" to "Extrato","▤" to "Contas","◔" to "Análise").forEachIndexed{index,item->
-   NavigationBarItem(selected=tab==index,onClick={tab=index},enabled=!saving,icon={Text(item.first,style=MaterialTheme.typography.titleLarge)},label={Text(item.second)})
+ Scaffold(containerColor=MaterialTheme.colorScheme.background,bottomBar={
+  Surface(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=12.dp,vertical=6.dp),shape=RoundedCornerShape(26.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=8.dp){
+   NavigationBar(containerColor=Color.Transparent,windowInsets=WindowInsets(0,0,0,0)){
+    listOf("home" to "Início","list" to "Extrato","wallet" to "Contas","chart" to "Planejar","file" to "Relatórios").forEachIndexed{index,item->
+     NavigationBarItem(selected=tab==index,onClick={tab=index},enabled=!saving,icon={AnalistaIcon(item.first)},label={Text(item.second,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)},colors=NavigationBarItemDefaults.colors(indicatorColor=MaterialTheme.colorScheme.primaryContainer,selectedIconColor=MaterialTheme.colorScheme.onPrimaryContainer,selectedTextColor=MaterialTheme.colorScheme.primary))
+    }
+   }
   }
- }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
- Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+ },floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=MaterialTheme.colorScheme.primary,contentColor=MaterialTheme.colorScheme.onPrimary,shape=RoundedCornerShape(19.dp)){AnalistaIcon("plus",Modifier.size(28.dp).semantics{contentDescription="Novo lançamento"})}}){padding->
+ Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(scroll).padding(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.10",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
-   Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
+   AnalistaBrand()
+   Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+    QuickIcon("sun","Alternar tema",toggleTheme,!saving)
+    QuickIcon("bell","Alertas",{tab=5},!saving)
+    QuickIcon("logout","Sair",{scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},!saving&&!loading)
+   }
   }
-  Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+  Text("INTELIGÊNCIA FINANCEIRA PESSOAL",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,letterSpacing=1.2.sp)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+   Text(listOf("Visão geral","Seu extrato","Contas e cartões","Seu planejamento","Relatórios","Seus alertas")[tab],style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+   if(tab==0)QuickIcon("eye",if(hidden)"Mostrar valores da visão geral" else "Ocultar valores da visão geral",{hidden=!hidden})
+   Spacer(Modifier.width(5.dp))
+   QuickIcon("refresh","Atualizar",{revision++},!saving&&!loading)
+  }
   run {
-   Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+   Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
     Row(Modifier.fillMaxWidth().padding(6.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
      TextButton(onClick={month=month.minusMonths(1)},enabled=!saving){Text("‹",style=MaterialTheme.typography.headlineSmall)}
      Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy",Locale.forLanguageTag("pt-BR"))).replaceFirstChar{it.titlecase(Locale.forLanguageTag("pt-BR"))},fontWeight=FontWeight.SemiBold)
@@ -149,26 +178,17 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   if(error.isNotBlank()){Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick={revision++},enabled=!loading&&!saving){Text("Tentar novamente")}}
   when(tab){
    0->{
-    AlertCenter(s,revision)
-    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF193D2B),contentColor=Color.White),modifier=Modifier.fillMaxWidth()){
-     Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-      Text("Resultado previsto do mês",style=MaterialTheme.typography.labelLarge)
-      Text(if(available)money(result(rows)) else "—",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-      Text("Realizado: "+if(available)money(result(rows,true)) else "—",color=Color(0xFFCCE2D2))
-      Text("Receitas menos despesas · não é saldo bancário",style=MaterialTheme.typography.bodySmall,color=Color(0xFFCCE2D2))
-     }
-    }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-     Metric("Receitas",if(available)money(income) else "—",Color(0xFF16764B),Modifier.weight(1f))
-     Metric("Despesas",if(available)money(expenses) else "—",Color(0xFF9A3434),Modifier.weight(1f))
-    }
-    Button(onClick={addEntry()},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Novo lançamento")}
+    PremiumOverview(s,month,revision,rows,data?.cards.orEmpty(),available&&!loading,hidden,available&&!saving&&!loading,{addEntry(it)},{tab=it})
     OutlinedButton(onClick={seriesPending=false;seriesError="";series=SeriesDraft(date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())},enabled=available&&!loading&&!saving,modifier=Modifier.fillMaxWidth()){Text("Parcelamentos e recorrências")}
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Recentes",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold);TextButton(onClick={tab=1}){Text("Ver todos")}}
-    if(available&&rows.isEmpty())Text("Nenhum lançamento neste mês.")
-    rows.take(5).forEach{r->EntryCard(r,sources,!saving&&!loading,{editEntry(r)},{deleting=r},{settle(r)})}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Recentes",style=MaterialTheme.typography.titleLarge);TextButton(onClick={tab=1}){Text("Ver todos")}}
+    if(hidden)Text("Valores da visão geral ocultos. Acesse o extrato para consultar lançamentos.",style=MaterialTheme.typography.bodySmall)
+    else {
+     if(available&&rows.isEmpty())Text("Nenhum lançamento neste mês.")
+     rows.take(5).forEach{r->EntryCard(r,sources,!saving&&!loading,{editEntry(r)},{deleting=r},{settle(r)})}
+    }
    }
    1->{
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={addEntry()},enabled=available&&!saving&&!loading,modifier=Modifier.weight(1f)){Text("+ Novo")};OutlinedButton(onClick={seriesPending=false;seriesError="";series=SeriesDraft(date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())},enabled=available&&!loading&&!saving,modifier=Modifier.weight(1f)){Text("Parcelamentos")}}
     OutlinedTextField(search,{search=it},label={Text("Buscar descrição ou categoria")},singleLine=true,modifier=Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
      Box(Modifier.weight(1f)){Choice("Tipo",kindFilter,listOf("" to "Todos","income" to "Receitas","expense" to "Despesas")){kindFilter=it}}
@@ -185,7 +205,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Button(onClick={sourceName="";sourceKind="bank";newSource=true},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar conta ou cartão")}
     if(available&&sources.isEmpty())Text("Você ainda não cadastrou meios de pagamento.")
     sources.sortedBy{it.archived}.forEach{source->
-     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+     Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
       Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
        Column(Modifier.weight(1f)){Text(source.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text((sourceTypes.find{it.first==source.kind}?.second?:source.kind)+if(source.archived)" · Arquivado" else "",style=MaterialTheme.typography.bodySmall)}
        TextButton(enabled=!saving&&!loading,onClick={scope.launch{saving=true;error="";try{Api.archiveSource(s,source);revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text(if(source.archived)"Reativar" else "Arquivar")}
@@ -196,7 +216,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos.",style=MaterialTheme.typography.bodySmall)
     if(available&&data?.cards.orEmpty().isEmpty())Text("Cadastre um cartão para consultar suas faturas.")
     if(available)data?.cards.orEmpty().forEach{card->
-     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+     Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
       Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
        Text(card.name+if(card.archived)" · Arquivado" else "",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
        Text(money(card.total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
@@ -211,15 +231,14 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
-    FinancialReportPanel(s,month,revision)
     PlanningPanel(s,month,revision)
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
+    Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",MaterialTheme.colorScheme.primary,Modifier.fillMaxWidth())
     val groups=rows.filter{it.kind=="expense"}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.toList().sortedByDescending{it.second}
     if(available&&groups.isEmpty())Text("Nenhuma despesa registrada neste período.")
     groups.forEach{(category,cents)->
-     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+     Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
       Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(category,fontWeight=FontWeight.SemiBold);Text(money(cents))}
        LinearProgressIndicator(progress={if(expenses>0)(cents.toDouble()/expenses).toFloat().coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth())
@@ -228,8 +247,10 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
      }
     }
    }
+   4->{FinancialReportPanel(s,month,revision)}
+   5->{AlertCenter(s,revision)}
   }
-  Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=Color(0xFF63716A))
+  Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Spacer(Modifier.height(70.dp))
  }}
  draft?.let{d->EntryDialog(d,sources,saving,{draft=it},{draft=null},{
@@ -269,18 +290,18 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},confirmButton={TextButton(enabled=!saving&&sourceName.isNotBlank(),onClick={scope.launch{saving=true;error="";try{Api.addSource(s,sourceName,sourceKind);newSource=false;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Salvar")}},dismissButton={TextButton(onClick={newSource=false},enabled=!saving){Text("Cancelar")}})
 }
 @Composable private fun Metric(label:String,value:String,color:Color,modifier:Modifier=Modifier){
- Card(modifier=modifier,colors=CardDefaults.cardColors(containerColor=Color.White)){
+ Card(modifier=modifier,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
    Text(label,style=MaterialTheme.typography.labelMedium);Text(value,color=color,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
   }
  }
 }
 @Composable private fun EntryCard(r:Entry,sources:List<Source>,enabled:Boolean,onEdit:()->Unit,onDelete:()->Unit,onSettle:()->Unit){
- Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)){
+ Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
   Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
     Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-    Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")Color(0xFF9A3434) else Color(0xFF16764B),fontWeight=FontWeight.Bold)
+    Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
    }
    Text(r.category+" · "+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
    if(r.seriesIndex!=null)Text((if(r.seriesMode=="installment")"Parcela " else "Recorrência ")+r.seriesIndex+"/"+r.seriesCount,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
@@ -295,7 +316,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
    Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy){change(d.copy(kind=it,category=categories.getValue(it).first()))}
    OutlinedTextField(d.description,{change(d.copy(description=it.take(120)))},label={Text("Descrição")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-   OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text("Valor (R$)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text("Valor (R$)")},textStyle=MaterialTheme.typography.headlineMedium,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),enabled=!busy)
    Choice("Categoria",d.category,categories.getValue(d.kind).map{it to it},!busy){change(d.copy(category=it))}
    Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived||it.id==d.sourceId}.map{it.id to it.name},!busy){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
    Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
@@ -347,21 +368,21 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   failed->{Text("Não foi possível carregar a projeção.",color=MaterialTheme.colorScheme.error);TextButton(onClick={retry++}){Text("Tentar novamente")}}
   data==null->LinearProgressIndicator(Modifier.fillMaxWidth())
   else->{
-   Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+   Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
      Text("Resultado acumulado",style=MaterialTheme.typography.labelLarge)
      val total=data.sumOf{it.projected}
-     Text(money(total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=if(total>=0)Color(0xFF16764B) else Color(0xFF9A3434))
+     Text(money(total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=if(total>=0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
      Text("Receitas: "+money(data.sumOf{it.income})+" · Despesas: "+money(data.sumOf{it.expense}),style=MaterialTheme.typography.bodySmall)
      Text("Meses com resultado negativo: "+data.count{it.projected<0})
     }
    }
    data.forEach{r->
-    Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+    Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
      Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
        Text(r.month.format(DateTimeFormatter.ofPattern("MM/yyyy")),fontWeight=FontWeight.SemiBold)
-       Text(if(r.entries==0)"Sem registros" else money(r.projected),color=if(r.projected<0)Color(0xFF9A3434) else Color(0xFF193D2B),fontWeight=FontWeight.Bold)
+       Text(if(r.entries==0)"Sem registros" else money(r.projected),color=if(r.projected<0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
       }
       Text("Receitas: "+money(r.income)+" · Despesas: "+money(r.expense),style=MaterialTheme.typography.bodySmall)
       Text("Realizado: "+money(r.realized)+" · Acumulado: "+money(r.cumulative),style=MaterialTheme.typography.bodySmall)
@@ -405,7 +426,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
  Text("Orçamentos e metas",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
  Text("Limites por categoria no mês selecionado. As contribuições para metas não alteram o extrato.",style=MaterialTheme.typography.bodySmall)
- Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+ Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
    Text("Orçamento mensal",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
    Choice("Categoria",category,categories.getValue("expense").map{it to it},!busy){category=it}
@@ -415,18 +436,18 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
  data?.budgets.orEmpty().forEach{b->
   val pct=b.committed.toDouble()/b.limit*100
-  Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(b.category,fontWeight=FontWeight.SemiBold);Text(String.format(Locale.forLanguageTag("pt-BR"),"%.0f%%",pct))}
     LinearProgressIndicator(progress={(pct/100).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
     Text(money(b.committed)+" de "+money(b.limit)+" · Realizado: "+money(b.realized))
-    Text(if(pct>100)"Orçamento ultrapassado" else if(pct>=80)"Atenção: próximo do limite" else "Dentro do orçamento",color=if(pct>=80)Color(0xFF9A3434) else Color(0xFF16764B))
+    Text(if(pct>100)"Orçamento ultrapassado" else if(pct>=80)"Atenção: próximo do limite" else "Dentro do orçamento",color=if(pct>=80)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
     Text("Restante previsto: "+money(b.limit-b.committed))
     Row{TextButton(enabled=!busy,onClick={category=b.category;limit=java.math.BigDecimal.valueOf(b.limit,2).toPlainString().replace('.',',')}){Text("Editar")};TextButton(enabled=!busy,onClick={deleteBudget=b}){Text("Excluir")}}
    }
   }
  }
- Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+ Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
    Text("Nova meta financeira",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
    OutlinedTextField(goalName,{goalName=it.take(80)},label={Text("Nome da meta")},enabled=!busy&&!createPending,modifier=Modifier.fillMaxWidth())
@@ -440,7 +461,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
  data?.goals.orEmpty().forEach{g->
   val pct=g.saved.toDouble()/g.target*100
-  Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(g.name,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(String.format(Locale.forLanguageTag("pt-BR"),"%.0f%%",pct))}
     LinearProgressIndicator(progress={(pct/100).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
