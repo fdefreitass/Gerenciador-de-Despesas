@@ -132,7 +132,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
  Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.9",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.10",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
    Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
   }
   Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
@@ -180,6 +180,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     shown.forEach{r->EntryCard(r,sources,!saving&&!loading,{editEntry(r)},{deleting=r},{settle(r)})}
    }
    2->{
+    AccountPositionPanel(s,revision)
     Text("Cadastre apenas nomes dos meios de pagamento, sem senhas ou números de cartão.")
     Button(onClick={sourceName="";sourceKind="bank";newSource=true},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar conta ou cartão")}
     if(available&&sources.isEmpty())Text("Você ainda não cadastrou meios de pagamento.")
@@ -461,4 +462,95 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},confirmButton={TextButton(enabled=!busy&&contribution.isNotBlank(),onClick={act{val cents=parseCents(contribution);contributionPending=true;Api.contribute(s,contributionId,g.id,cents,contributionDate);goal=null;contributionPending=false}}){Text(if(contributionPending)"Tentar novamente" else "Registrar")}},dismissButton={TextButton(enabled=!busy&&!contributionPending,onClick={goal=null}){Text("Cancelar")}})}
  deleteGoal?.let{g->AlertDialog(onDismissRequest={if(!busy)deleteGoal=null},title={Text("Excluir meta?")},text={Text("Exclui a meta e suas contribuições, sem alterar o extrato.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteGoal(s,g.id);deleteGoal=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteGoal=null}){Text("Cancelar")}})}
  deleteBudget?.let{b->AlertDialog(onDismissRequest={if(!busy)deleteBudget=null},title={Text("Excluir orçamento?")},text={Text("Exclui o limite da categoria sem alterar despesas.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteBudget(s,month,b.category);deleteBudget=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteBudget=null}){Text("Cancelar")}})}
+}
+
+@Composable private fun AccountPositionPanel(s:Session,revision:Int){
+ val scope=rememberCoroutineScope()
+ var date by remember{mutableStateOf(java.time.LocalDate.now().toString())}
+ var dateDraft by remember{mutableStateOf(date)}
+ var reload by remember{mutableIntStateOf(0)}
+ var data by remember(date,revision,reload){mutableStateOf<AccountPosition?>(null)}
+ var failed by remember(date,revision,reload){mutableStateOf(false)}
+ var busy by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf("")}
+ var opening by remember{mutableStateOf<AccountBalance?>(null)}
+ var openingDate by remember{mutableStateOf("")}
+ var openingValue by remember{mutableStateOf("")}
+ var from by remember{mutableStateOf("")}
+ var to by remember{mutableStateOf("")}
+ var amount by remember{mutableStateOf("")}
+ var transferDate by remember{mutableStateOf(java.time.LocalDate.now().toString())}
+ var description by remember{mutableStateOf("")}
+ var transferId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
+ var pending by remember{mutableStateOf(false)}
+ var remove by remember{mutableStateOf<AccountTransfer?>(null)}
+ LaunchedEffect(s.userId,date,revision,reload){
+  try{data=Api.accountPosition(s,date)}catch(e:CancellationException){throw e}catch(_:Exception){failed=true}
+ }
+ fun act(block:suspend ()->Unit){
+  if(busy)return
+  scope.launch{
+   busy=true;error=""
+   try{block();reload++}catch(e:CancellationException){throw e}catch(_:Exception){error="Não foi possível concluir. Confira os dados e tente novamente."}finally{busy=false}
+  }
+ }
+ val a=data
+ val accounts=a?.accounts.orEmpty()
+ val active=accounts.filter{!it.archived&&it.openingDate!=null}
+ Text("Saldos e transferências",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+ Text("Saldo inicial + lançamentos realizados vinculados à conta + transferências. Não é saldo bancário consultado. Pagamentos de cartão não debitam automaticamente uma conta.",style=MaterialTheme.typography.bodySmall)
+ OutlinedTextField(dateDraft,{dateDraft=it},label={Text("Posição em (AAAA-MM-DD)")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+ TextButton(enabled=!busy,onClick={val d=runCatching{java.time.LocalDate.parse(dateDraft)}.getOrNull();if(d==null||d>java.time.LocalDate.now()){error="Informe uma data válida até hoje."}else{date=d.toString();reload++;error=""}}){Text("Consultar saldo")}
+ if(failed){Text("Falha ao consultar os saldos.");TextButton(onClick={reload++}){Text("Tentar novamente")}}
+ else if(a==null)LinearProgressIndicator(Modifier.fillMaxWidth())
+ else {
+  Card(Modifier.fillMaxWidth()){
+   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Text("Saldo consolidado registrado",style=MaterialTheme.typography.labelLarge)
+    Text(if(a.configured==0)"Sem saldo configurado" else money(a.total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+    Text(a.configured.toString()+" de "+accounts.size+" contas com saldo calculável (inclui arquivadas).",style=MaterialTheme.typography.bodySmall)
+   }
+  }
+  accounts.forEach{acc->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+   Text(acc.name+if(acc.archived)" · Arquivada" else "",fontWeight=FontWeight.Bold)
+   Text(acc.balance?.let{money(it)}?:"Sem saldo na data",style=MaterialTheme.typography.titleLarge)
+   Text(if(acc.openingDate!=null)"Saldo inicial: "+money(acc.openingCents?:0)+" em "+acc.openingDate else "Configure a data-base e o saldo inicial.",style=MaterialTheme.typography.bodySmall)
+   TextButton(enabled=!busy,onClick={opening=acc;openingDate=acc.openingDate?:java.time.LocalDate.now().toString();openingValue=java.math.BigDecimal.valueOf(acc.openingCents?:0,2).toPlainString().replace('.',',');error=""}){Text(if(acc.openingDate==null)"Definir saldo inicial" else "Corrigir saldo inicial")}
+  }}}
+  if(accounts.isEmpty())Text("Cadastre uma conta bancária ou dinheiro abaixo.")
+ }
+ Card(Modifier.fillMaxWidth()){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("Transferência entre contas",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+   Text("Registre uma transferência já realizada. Não altera receitas ou despesas.",style=MaterialTheme.typography.bodySmall)
+   val canEdit=!busy&&!pending
+   Choice("Origem",from,listOf("" to "Selecione")+active.map{it.id to it.name},canEdit){from=it;if(from==to)to=""}
+   Choice("Destino",to,listOf("" to "Selecione")+active.filter{it.id!=from}.map{it.id to it.name},canEdit){to=it}
+   OutlinedTextField(amount,{amount=it},label={Text("Valor (R$)")},enabled=canEdit,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(transferDate,{transferDate=it},label={Text("Data realizada (AAAA-MM-DD)")},enabled=canEdit,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(description,{description=it.take(120)},label={Text("Descrição opcional")},enabled=canEdit,modifier=Modifier.fillMaxWidth())
+   Button(enabled=!busy&&(pending||active.size>=2&&from.isNotBlank()&&to.isNotBlank()&&amount.isNotBlank()),onClick={act{
+    val cents=parseCents(amount);val d=java.time.LocalDate.parse(transferDate)
+    if(!pending){val a1=active.first{it.id==from};val a2=active.first{it.id==to};require(from!=to&&d<=java.time.LocalDate.now()&&d>=java.time.LocalDate.parse(a1.openingDate!!)&&d>=java.time.LocalDate.parse(a2.openingDate!!))}
+    pending=true;Api.transfer(s,transferId,from,to,d.toString(),cents,description.trim());pending=false;transferId=java.util.UUID.randomUUID().toString();amount="";description="";if(d.toString()>date){date=d.toString();dateDraft=date}
+   }},modifier=Modifier.fillMaxWidth()){Text(if(pending)"Tentar novamente" else "Registrar transferência")}
+   if(active.size<2&&!pending)Text("Configure pelo menos duas contas ativas.")
+   if(pending)Text("A confirmação pode ter falhado. Repita a mesma solicitação para evitar duplicidade.",style=MaterialTheme.typography.bodySmall)
+  }
+ }
+ Text("Transferências registradas",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+ Text("Até 100 registros mais recentes até a data escolhida.",style=MaterialTheme.typography.bodySmall)
+ a?.transfers.orEmpty().forEach{t->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+  Text(t.fromName+" → "+t.toName,fontWeight=FontWeight.SemiBold);Text(money(t.amount)+" · "+t.date)
+  if(t.description.isNotBlank())Text(t.description)
+  TextButton(enabled=!busy&&!pending,onClick={remove=t}){Text("Excluir registro")}
+ }}}
+ if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+ opening?.let{acc->AlertDialog(onDismissRequest={if(!busy)opening=null},title={Text("Saldo inicial: "+acc.name)},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+  Text("Saldo antes dos lançamentos da data-base. A data fica fixa; corrigir o valor recalcula o histórico.",style=MaterialTheme.typography.bodySmall)
+  OutlinedTextField(openingDate,{openingDate=it},label={Text("Data-base (AAAA-MM-DD)")},enabled=!busy&&acc.openingDate==null,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(openingValue,{openingValue=it},label={Text("Saldo (R$; aceita negativo)")},enabled=!busy,modifier=Modifier.fillMaxWidth())
+  if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+ }},confirmButton={TextButton(enabled=!busy,onClick={act{Api.saveOpening(s,acc,openingDate,signedCents(openingValue));opening=null}}){Text("Salvar")}},dismissButton={TextButton(enabled=!busy,onClick={opening=null}){Text("Cancelar")}})}
+ remove?.let{t->AlertDialog(onDismissRequest={if(!busy)remove=null},title={Text("Excluir transferência?")},text={Text("Remove o registro e recalcula os saldos das duas contas.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteTransfer(s,t.id);remove=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={remove=null}){Text("Cancelar")}})}
 }
