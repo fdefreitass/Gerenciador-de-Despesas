@@ -33,3 +33,5 @@ fun seriesPreview(d:SeriesDraft):String {
  val low=cents/n;val extra=cents%n
  return if(extra==0L) "$n × "+money(low) else "$extra × "+money(low+1)+" + "+(n-extra)+" × "+money(low)
 }
+
+data class ProjectionMonth(val month:LocalDate,val income:Long,val expense:Long,val realized:Long,val projected:Long,val cumulative:Long,val entries:Int)
