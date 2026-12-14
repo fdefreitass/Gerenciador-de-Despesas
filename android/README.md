@@ -1,4 +1,4 @@
-# Android nativo — Alpha 0.3
+# Android nativo — Alpha 0.4
 Kotlin, Jetpack Compose, Android 8+ (API 26). Compartilha o projeto Supabase da web, sem WebView. Login com conta confirmada na web, consulta por mês, resultado previsto/realizado, cadastro, edição, exclusão e vínculo a meios de pagamento existentes. Cadastro e recuperação de senha abrem a web; agora há cadastro/arquivamento de meios de pagamento, análise por categoria, extrato com filtros e navegação inferior. O refresh token é criptografado com AES-GCM e Android Keystore; a senha e o token de acesso não são persistidos. Renovação ao reabrir e antes de chamadas autenticadas; atualização a cada 60s enquanto ativo e ocioso, e ao retornar. Em caso de sessão revogada, novo login. Logout limpa o token local; sem rede, a revogação remota não pode ser garantida. Offline, notificações, faturas e UI final ainda pendentes. Sem dados reais no alpha. Apenas chave publicável no APK; RLS do Supabase permanece obrigatória.
 
 ## APK
@@ -8,3 +8,6 @@ JDK 17, Gradle 8.11.1, Android SDK 35. No diretório android: gradle :app:testDe
 
 ## Homologação 0.3
 Testar login, fechar e reabrir, logout, retorno do plano de fundo, expiração da sessão, filtro, meios de pagamento, realização e análise. Validar sincronização web/mobile com dados fictícios. Resultado mensal não representa saldo bancário.
+
+## Alpha 0.4
+Compra parcelada divide valor total em 2 a 60 parcelas; recorrência repete o valor mensal em 2 a 60 meses. Todos os itens são previstos; baixa e edição são individuais. API gera série em transação única, com identificador para retry. A primeira data é a data de lançamento, não o fechamento/vencimento da fatura. Faturas, limites e transferência ainda pendentes. Testar sincronização, virada de mês e retry antes de dados reais.
