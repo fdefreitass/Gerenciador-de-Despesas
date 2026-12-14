@@ -128,4 +128,10 @@ object Api {
   require(expected>0)
   request("/rest/v1/rpc/settle_card_invoice","POST",valid(s),JSONObject().put("p_card",id).put("p_month",month.atDay(1).toString()).put("p_expected",expected))
  }
+
+ suspend fun projection(s:Session,month:YearMonth,count:Int):List<ProjectionMonth>{
+  require(count in 1..12)
+  val response=JSONArray(request("/rest/v1/rpc/monthly_financial_projection","POST",valid(s),JSONObject().put("p_start",month.atDay(1).toString()).put("p_months",count)))
+  return (0 until response.length()).map{i->val j=response.getJSONObject(i);ProjectionMonth(java.time.LocalDate.parse(j.getString("month")),j.getLong("income"),j.getLong("expense"),j.getLong("realized"),j.getLong("projected"),j.getLong("cumulative"),j.getInt("entries"))}
+ }
 }
