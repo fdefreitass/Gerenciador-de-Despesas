@@ -44,7 +44,7 @@ import kotlinx.coroutines.CancellationException
      if(shown.isEmpty())Text("Não há alertas para esta seleção.")
      shown.forEach{r->
       HorizontalDivider()
-      Text(alertTitle(r.kind),fontWeight=FontWeight.SemiBold,color=if(r.severity=="critical")Color(0xFF9A3434) else MaterialTheme.colorScheme.onSurface)
+      Text(alertTitle(r.kind),fontWeight=FontWeight.SemiBold,color=if(r.severity=="critical")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
       Text(r.title)
       Text(money(r.amount),fontWeight=FontWeight.Bold)
       Text(alertDetail(r),style=MaterialTheme.typography.bodySmall)
