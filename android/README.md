@@ -11,3 +11,6 @@ Testar login, fechar e reabrir, logout, retorno do plano de fundo, expiração d
 
 ## Alpha 0.4
 Compra parcelada divide valor total em 2 a 60 parcelas; recorrência repete o valor mensal em 2 a 60 meses. Todos os itens são previstos; baixa e edição são individuais. API gera série em transação única, com identificador para retry. A primeira data é a data de lançamento, não o fechamento/vencimento da fatura. Faturas, limites e transferência ainda pendentes. Testar sincronização, virada de mês e retry antes de dados reais.
+
+## Alpha 0.5
+Configuração de limite, fechamento e vencimento de cartões, fatura mensal estimada por data dos lançamentos e baixa integral dos itens previstos sem duplicar despesas. Datas do cartão são informativas; registrar o vencimento como data de cada parcela. Diferença entre limite cadastrado e total previsto não é saldo de crédito fornecido pelo banco. Pagamento parcial, histórico de baixas e ajustes de ciclo permanecem pendentes. Validar no dispositivo e usar somente dados fictícios.
