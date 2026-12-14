@@ -1,0 +1,7 @@
+# Android nativo — Alpha 0.2
+Kotlin, Jetpack Compose, Android 8+ (API 26). Compartilha o projeto Supabase da web, sem WebView. Login com conta confirmada na web, consulta por mês, resultado previsto/realizado, cadastro, edição, exclusão e vínculo a meios de pagamento existentes. Cadastro e recuperação de senha abrem a web; criação de contas/cartões, sessão persistente, refresh automático, offline, notificações, faturas e UI final ainda pendentes. A sessão fica apenas em memória; faça login de novo ao reabrir ou expirar. Sem senha ou token em disco, sem dados reais no alpha. Apenas chave publicável no APK; RLS do Supabase permanece obrigatória.
+
+## APK
+GitHub Actions > Android Alpha > execução > Artifacts. Baixar ZIP e extrair APK. Permitir instalação da fonte selecionada somente durante a instalação. O primeiro build usa assinatura debug do runner se ANDROID_TEST_KEYSTORE_B64 não estiver configurado; nesse caso atualizações futuras podem exigir desinstalar. Para assinatura de testes persistente, o proprietário deve guardar uma chave de teste (não produção) e configurar o secret ANDROID_TEST_KEYSTORE_B64 com um keystore debug compatível (alias androiddebugkey, senha android). Não versionar a chave nem compartilhar no chat. Versão comercial terá outro identificador e assinatura de produção sob controle do proprietário.
+## Desenvolvimento
+JDK 17, Gradle 8.11.1, Android SDK 35. No diretório android: gradle :app:testDebugUnitTest :app:assembleDebug. Build de homologação usa versionCode crescente do workflow. Não publicar na Play Store sem aprovação.
