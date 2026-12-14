@@ -1,6 +1,11 @@
 package br.com.fdefreitass.financas
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,10 +25,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val light=lightColorScheme(primary=Color(0xFF315E9F),onPrimary=Color.White,primaryContainer=Color(0xFFDCEBFF),onPrimaryContainer=Color(0xFF142947),secondary=Color(0xFF526C9C),secondaryContainer=Color(0xFFE0EBF8),onSecondaryContainer=Color(0xFF18365F),background=Color(0xFFEDF3FA),onBackground=Color(0xFF142947),surface=Color(0xFFFBFDFF),onSurface=Color(0xFF142947),surfaceVariant=Color(0xFFE8F0FA),onSurfaceVariant=Color(0xFF526784),outline=Color(0xFFA9BCD2),outlineVariant=Color(0xFFDCE6F2),error=Color(0xFFAC3846))
+private val light=lightColorScheme(primary=Color(0xFF2B5C99),onPrimary=Color.White,primaryContainer=Color(0xFFDCEBFF),onPrimaryContainer=Color(0xFF142947),secondary=Color(0xFF526C9C),secondaryContainer=Color(0xFFE0EBF8),onSecondaryContainer=Color(0xFF18365F),background=Color(0xFFEDF3FA),onBackground=Color(0xFF142947),surface=Color(0xFFFBFDFF),onSurface=Color(0xFF142947),surfaceVariant=Color(0xFFE8F0FA),onSurfaceVariant=Color(0xFF526784),outline=Color(0xFFA9BCD2),outlineVariant=Color(0xFFDCE6F2),error=Color(0xFFAC3846))
 private val dark=darkColorScheme(primary=Color(0xFFA9C9F8),onPrimary=Color(0xFF152E50),primaryContainer=Color(0xFF244D83),onPrimaryContainer=Color(0xFFF0F6FF),secondary=Color(0xFFB4C9E8),secondaryContainer=Color(0xFF2B4564),onSecondaryContainer=Color(0xFFE6F0FF),background=Color(0xFF101B2C),onBackground=Color(0xFFEDF4FF),surface=Color(0xFF1A293E),onSurface=Color(0xFFEDF4FF),surfaceVariant=Color(0xFF22354E),onSurfaceVariant=Color(0xFFA7BDD8),outline=Color(0xFF6F86A5),outlineVariant=Color(0xFF344A65),error=Color(0xFFFF9CA4))
+private val geist=FontFamily(Font(R.font.geist_regular,FontWeight.Normal),Font(R.font.geist_semibold,FontWeight.SemiBold),Font(R.font.geist_bold,FontWeight.Bold))
 private val base=Typography()
-private val typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeight=FontWeight.Bold,letterSpacing=(-1.3).sp),headlineMedium=base.headlineMedium.copy(fontWeight=FontWeight.Bold,letterSpacing=(-0.9).sp),headlineSmall=base.headlineSmall.copy(fontWeight=FontWeight.SemiBold,letterSpacing=(-0.5).sp),titleLarge=base.titleLarge.copy(fontWeight=FontWeight.SemiBold,letterSpacing=(-0.4).sp),titleMedium=base.titleMedium.copy(fontWeight=FontWeight.SemiBold),labelLarge=base.labelLarge.copy(fontWeight=FontWeight.SemiBold))
+private val typography=base.copy(
+displayLarge=base.displayLarge.copy(fontFamily=geist),
+displayMedium=base.displayMedium.copy(fontFamily=geist),
+displaySmall=base.displaySmall.copy(fontFamily=geist),
+headlineLarge=base.headlineLarge.copy(fontFamily=geist,fontWeight=FontWeight.Bold,letterSpacing=(-1.3).sp),
+headlineMedium=base.headlineMedium.copy(fontFamily=geist,fontWeight=FontWeight.Bold,letterSpacing=(-0.9).sp),
+headlineSmall=base.headlineSmall.copy(fontFamily=geist,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.5).sp),
+titleLarge=base.titleLarge.copy(fontFamily=geist,fontWeight=FontWeight.SemiBold),
+titleMedium=base.titleMedium.copy(fontFamily=geist,fontWeight=FontWeight.SemiBold),
+titleSmall=base.titleSmall.copy(fontFamily=geist,fontWeight=FontWeight.SemiBold),
+bodyLarge=base.bodyLarge.copy(fontFamily=geist),
+bodyMedium=base.bodyMedium.copy(fontFamily=geist),
+bodySmall=base.bodySmall.copy(fontFamily=geist),
+labelLarge=base.labelLarge.copy(fontFamily=geist,fontWeight=FontWeight.SemiBold),
+labelMedium=base.labelMedium.copy(fontFamily=geist),
+labelSmall=base.labelSmall.copy(fontFamily=geist)
+)
 @Composable fun AnalistaTheme(isDark:Boolean,content:@Composable ()->Unit){
  MaterialTheme(colorScheme=if(isDark)dark else light,typography=typography,shapes=Shapes(extraSmall=RoundedCornerShape(8.dp),small=RoundedCornerShape(12.dp),medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(22.dp),extraLarge=RoundedCornerShape(28.dp)),content=content)
 }
@@ -54,8 +76,11 @@ private val typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeigh
  }
 }
 @Composable fun AnalistaBrand(){
- Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
-  Box(Modifier.size(38.dp).background(Brush.linearGradient(listOf(Color(0xFFE1F0FF),Color(0xFFB0D1F4))),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){AnalistaIcon("brand",Modifier.size(25.dp),Color(0xFF17375D))}
-  Text("o analista.",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,letterSpacing=(-0.9).sp)
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+  Image(painterResource(R.drawable.meu_analista),contentDescription=null,modifier=Modifier.size(34.dp))
+  Column(verticalArrangement=Arrangement.spacedBy(0.dp)){
+   Text("MEU",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold,lineHeight=15.sp)
+   Text("ANALISTA",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary,lineHeight=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+  }
  }
 }

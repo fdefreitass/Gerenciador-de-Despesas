@@ -92,7 +92,7 @@ fun dailyValues(entries:List<Entry>,days:Int,incomeOnly:Boolean=false):List<Long
  LaunchedEffect(s.userId,month,revision){
   try{planning=Api.planning(s,month)}catch(e:CancellationException){throw e}catch(_:Exception){}
  }
- Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(Color(0xFF173961),Color(0xFF365F9B),Color(0xFF83B6EA))))){
+ Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(Color(0xFF173B68),Color(0xFF2B5C99),Color(0xFF087DA9))))){
   Canvas(Modifier.matchParentSize()){
    drawCircle(Color(0xFFC9E4FF).copy(alpha=.22f),radius=size.width*.64f,center=Offset(size.width*1.16f,size.height*1.96f),style=Stroke(width=42.dp.toPx()))
    drawCircle(Color(0xFFDDEEFF).copy(alpha=.16f),radius=size.width*.78f,center=Offset(size.width*1.2f,size.height*2.2f),style=Stroke(width=30.dp.toPx()))
