@@ -14,3 +14,6 @@ Compra parcelada divide valor total em 2 a 60 parcelas; recorrência repete o va
 
 ## Alpha 0.5
 Configuração de limite, fechamento e vencimento de cartões, fatura mensal estimada por data dos lançamentos e baixa integral dos itens previstos sem duplicar despesas. Datas do cartão são informativas; registrar o vencimento como data de cada parcela. Diferença entre limite cadastrado e total previsto não é saldo de crédito fornecido pelo banco. Pagamento parcial, histórico de baixas e ajustes de ciclo permanecem pendentes. Validar no dispositivo e usar somente dados fictícios.
+
+## Alpha 0.6 — Projeção financeira
+Horizontes de 3, 6 ou 12 meses a partir do mês selecionado. Receitas, despesas, resultado previsto, realizado e acumulado dos lançamentos cadastrados, incluindo meses sem registros. A projeção não inventa lançamentos futuros, não representa saldo bancário e não substitui conciliação. Função SQL documentada em docs/schema-v005.sql na develop. Validar no aparelho e usar apenas dados fictícios.
