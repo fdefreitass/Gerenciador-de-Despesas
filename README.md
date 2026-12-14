@@ -8,3 +8,6 @@ Branch de preview: develop. Produção: main apenas depois da homologação. Bui
 Alpha: receitas/despesas, categorias simples, mês, saldo do mês, edição/exclusão. Contas e cartões como meios de pagamento, arquivamento, situação previsto/realizado, filtro e busca, e despesas por categoria. O resultado realizado é fluxo mensal, não saldo bancário. Faturas, limites, parcelas, transferências, recorrências, Android e branding definitivo ainda pendentes. Política de dados e testes E2E pendentes. Banco utiliza centavos inteiros e RLS por titular. Nenhum dado bancário real necessário para teste.
 ## Banco
 docs/schema-v001.sql é a referência da migração inicial. docs/schema-v002.sql adiciona meios de pagamento e situação; docs/security-v001.sql registra ajuste de segurança. Não reaplique em banco já migrado. Não misture com SCC Produção.
+
+## Alpha 0.6 — Projeção financeira
+Horizontes de 3, 6 ou 12 meses a partir do mês selecionado. Receitas, despesas, resultado previsto, realizado e acumulado dos lançamentos cadastrados, incluindo meses sem registros. A projeção não inventa lançamentos futuros, não representa saldo bancário e não substitui conciliação. Função SQL documentada em docs/schema-v005.sql na develop. Validar no aparelho e usar apenas dados fictícios.
