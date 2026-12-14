@@ -209,7 +209,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
-    key(month,revision){ProjectionPanel(s,month)}
+    ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
     val groups=rows.filter{it.kind=="expense"}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.toList().sortedByDescending{it.second}
@@ -325,12 +325,12 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  if(confirmClose)AlertDialog(onDismissRequest={confirmClose=false},title={Text("Confira o extrato")},text={Text("A solicitação pode ter sido registrada. Confira os meses envolvidos antes de criar outra série.")},confirmButton={TextButton(onClick={confirmClose=false;close()}){Text("Fechar mesmo assim")}},dismissButton={TextButton(onClick={confirmClose=false}){Text("Voltar")}})
 }
 
-@Composable private fun ProjectionPanel(s:Session,month:YearMonth){
- var period by remember(month){mutableStateOf("6")}
+@Composable private fun ProjectionPanel(s:Session,month:YearMonth,revision:Int){
+ var period by remember{mutableStateOf("6")}
  var retry by remember{mutableIntStateOf(0)}
- var rows by remember(month,period,retry){mutableStateOf<List<ProjectionMonth>?>(null)}
- var failed by remember(month,period,retry){mutableStateOf(false)}
- LaunchedEffect(s.userId,month,period,retry){
+ var rows by remember(month,period,retry,revision){mutableStateOf<List<ProjectionMonth>?>(null)}
+ var failed by remember(month,period,retry,revision){mutableStateOf(false)}
+ LaunchedEffect(s.userId,month,period,retry,revision){
   try{rows=Api.projection(s,month,period.toInt())}
   catch(e:CancellationException){throw e}
   catch(e:Exception){failed=true}
