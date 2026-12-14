@@ -23,3 +23,6 @@ Orçamento por categoria e mês, consumo previsto (incluindo realizados), valor 
 
 ## Alpha 0.8 — Relatórios
 Relatórios mensais e anuais, compromissos por categoria versus período anterior, comprometimento da renda e resultados previstos/realizados. Exportação resumida CSV e PDF gerados localmente via seletor de arquivos do Android. Sem envio de documentos a terceiros pelo app. Não é extrato detalhado ou evolução patrimonial. Migração docs/schema-v007.sql na develop. Testar exportação no aparelho.
+
+## Alpha 0.9 — Central de alertas
+Consulta automática ao entrar/atualizar, com 3, 7 ou 15 dias de antecedência, despesas previstas atrasadas e próximas, parcelas de cartão agrupadas por mês e cartão dentro da janela, alertas de orçamento a partir de 80% e projeção negativa nos próximos três meses incluindo o atual. Datas dos lançamentos são tratadas como vencimentos. Até 200 avisos prioritários por consulta, com contagem total. Os avisos são recalculados e desaparecem quando resolvidos; não há push, e-mail, histórico de leitura nem agendamento em segundo plano. Migração docs/schema-v008.sql na develop. Homologar no aparelho.
