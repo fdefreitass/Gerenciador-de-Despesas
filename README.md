@@ -11,3 +11,6 @@ docs/schema-v001.sql é a referência da migração inicial. docs/schema-v002.sq
 
 ## Alpha 0.6 — Projeção financeira
 Horizontes de 3, 6 ou 12 meses a partir do mês selecionado. Receitas, despesas, resultado previsto, realizado e acumulado dos lançamentos cadastrados, incluindo meses sem registros. A projeção não inventa lançamentos futuros, não representa saldo bancário e não substitui conciliação. Função SQL documentada em docs/schema-v005.sql na develop. Validar no aparelho e usar apenas dados fictícios.
+
+## Alpha 0.7 — Orçamentos e metas
+Orçamento por categoria e mês, consumo previsto (incluindo realizados), valor realizado e alertas internos de 80% e acima de 100%. Metas com valor-alvo, prazo opcional, contribuições registradas e progresso. Contribuições não movimentam dinheiro nem alteram lançamentos; exclusão da meta remove seus registros de contribuição. Histórico detalhado e edição individual de contribuições ainda pendentes. Migração em docs/schema-v006.sql na develop. Validar com dados fictícios nas duas plataformas.
