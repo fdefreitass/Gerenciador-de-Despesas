@@ -44,7 +44,20 @@ jobs:
           else
             echo "::notice::Temporary debug signature; updates may require reinstalling."
           fi
-      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Test and assemble APK
+        shell: bash
+        run: |
+          set -o pipefail
+          if gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+            exit 0
+          fi
+          if grep -Eq '429|Too Many Requests' "$RUNNER_TEMP/android-build.log"; then
+            echo "::warning::Dependency server rate limit. Retrying once."
+            sleep 45
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          else
+            exit 1
+          fi
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
