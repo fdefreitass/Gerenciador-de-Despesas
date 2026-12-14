@@ -35,3 +35,7 @@ fun seriesPreview(d:SeriesDraft):String {
 }
 
 data class ProjectionMonth(val month:LocalDate,val income:Long,val expense:Long,val realized:Long,val projected:Long,val cumulative:Long,val entries:Int)
+
+data class Budget(val category:String,val limit:Long,val committed:Long,val realized:Long)
+data class SavingsGoal(val id:String,val name:String,val target:Long,val saved:Long,val due:String?)
+data class Planning(val budgets:List<Budget>,val goals:List<SavingsGoal>)
