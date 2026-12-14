@@ -8,7 +8,8 @@ import java.util.Locale
 
 data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?,val seriesIndex:Int?=null,val seriesCount:Int?=null,val seriesMode:String?=null)
 data class Source(val id:String, val name:String, val kind:String, val archived:Boolean)
-data class MonthData(val entries:List<Entry>, val sources:List<Source>)
+data class CardInvoice(val id:String,val name:String,val archived:Boolean,val limit:Long?,val closing:Int?,val due:Int?,val total:Long,val pending:Long,val settled:Long,val planned:Long)
+data class MonthData(val entries:List<Entry>, val sources:List<Source>,val cards:List<CardInvoice> = emptyList())
 data class Draft(val kind:String="expense", val description:String="", val amount:String="", val category:String="Alimentação", val date:String=LocalDate.now().toString(), val status:String="settled", val sourceId:String?=null, val id:String?=null)
 val categories = mapOf("expense" to listOf("Alimentação","Moradia","Transporte","Saúde","Lazer","Educação","Compras","Outros"),"income" to listOf("Salário","Freelance","Outros"))
 fun parseCents(value:String):Long {
