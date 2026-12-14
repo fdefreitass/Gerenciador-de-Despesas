@@ -132,7 +132,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
  Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.7",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.8",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
    Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
   }
   Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
@@ -209,6 +209,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
+    FinancialReportPanel(s,month,revision)
     PlanningPanel(s,month,revision)
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)

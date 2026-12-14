@@ -20,3 +20,6 @@ Horizontes de 3, 6 ou 12 meses a partir do mês selecionado. Receitas, despesas,
 
 ## Alpha 0.7 — Orçamentos e metas
 Orçamento por categoria e mês, consumo previsto (incluindo realizados), valor realizado e alertas internos de 80% e acima de 100%. Metas com valor-alvo, prazo opcional, contribuições registradas e progresso. Contribuições não movimentam dinheiro nem alteram lançamentos; exclusão da meta remove seus registros de contribuição. Histórico detalhado e edição individual de contribuições ainda pendentes. Migração em docs/schema-v006.sql na develop. Validar com dados fictícios nas duas plataformas.
+
+## Alpha 0.8 — Relatórios
+Relatórios mensais e anuais, compromissos por categoria versus período anterior, comprometimento da renda e resultados previstos/realizados. Exportação resumida CSV e PDF gerados localmente via seletor de arquivos do Android. Sem envio de documentos a terceiros pelo app. Não é extrato detalhado ou evolução patrimonial. Migração docs/schema-v007.sql na develop. Testar exportação no aparelho.
