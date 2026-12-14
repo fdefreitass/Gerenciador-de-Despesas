@@ -87,6 +87,12 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var draft by remember{mutableStateOf<Draft?>(null)}
  var deleting by remember{mutableStateOf<Entry?>(null)}
  var newSource by remember{mutableStateOf(false)}
+ var cardSettings by remember{mutableStateOf<CardInvoice?>(null)}
+ var payCard by remember{mutableStateOf<CardInvoice?>(null)}
+ var cardLimit by remember{mutableStateOf("")}
+ var cardClosing by remember{mutableStateOf("")}
+ var cardDue by remember{mutableStateOf("")}
+ var cardError by remember{mutableStateOf("")}
  var series by remember{mutableStateOf<SeriesDraft?>(null)}
  var seriesPending by remember{mutableStateOf(false)}
  var seriesError by remember{mutableStateOf("")}
@@ -96,7 +102,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var search by remember{mutableStateOf("")};var kindFilter by remember{mutableStateOf("")};var statusFilter by remember{mutableStateOf("")};var sourceFilter by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(true)};var saving by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
- val idle by rememberUpdatedState(!loading&&!saving&&draft==null&&deleting==null&&!newSource&&series==null)
+ val idle by rememberUpdatedState(!loading&&!saving&&draft==null&&deleting==null&&!newSource&&series==null&&cardSettings==null&&payCard==null)
  fun fail(e:Exception){if(e is ApiError&&e.status==401){onLogout()}else error="Não foi possível concluir. Confira a conexão e tente novamente."}
  LaunchedEffect(month,revision){
   loading=true
@@ -126,11 +132,11 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
  Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.4",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.5",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
    Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
   }
   Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-  if(tab!=2){
+  run {
    Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
     Row(Modifier.fillMaxWidth().padding(6.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
      TextButton(onClick={month=month.minusMonths(1)},enabled=!saving){Text("‹",style=MaterialTheme.typography.headlineSmall)}
@@ -184,7 +190,23 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
       }
      }
     }
-    Text("Nesta versão, cartões são meios de pagamento. Controle de faturas, limite e saldo bancário ainda não estão disponíveis.",style=MaterialTheme.typography.bodySmall)
+    Text("Faturas e limites",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos.",style=MaterialTheme.typography.bodySmall)
+    if(available&&data?.cards.orEmpty().isEmpty())Text("Cadastre um cartão para consultar suas faturas.")
+    if(available)data?.cards.orEmpty().forEach{card->
+     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+      Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+       Text(card.name+if(card.archived)" · Arquivado" else "",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
+       Text(money(card.total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+       Text("Em aberto: "+money(card.pending)+" · Realizado: "+money(card.settled))
+       Text("Compromissos previstos em todos os meses: "+money(card.planned),style=MaterialTheme.typography.bodySmall)
+       card.limit?.let{limit->Text("Limite cadastrado: "+money(limit));Text("Diferença estimada: "+money(limit-card.planned));Text("Não é o limite disponível informado pelo banco.",style=MaterialTheme.typography.bodySmall)}
+       if(card.closing!=null&&card.due!=null)Text("Fechamento dia "+card.closing+" · Vencimento dia "+card.due,style=MaterialTheme.typography.bodySmall)
+       OutlinedButton(onClick={cardError="";cardSettings=card;cardLimit=card.limit?.let{java.math.BigDecimal.valueOf(it,2).toPlainString().replace('.',',')}?:"";cardClosing=card.closing?.toString()?:"";cardDue=card.due?.toString()?:""},enabled=!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("Configurar cartão")}
+       if(card.pending>0)Button(onClick={cardError="";payCard=card},enabled=!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("Registrar pagamento integral")}
+      }
+     }
+    }
    }
    3->{
     Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
@@ -216,6 +238,24 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    finally{saving=false}
   }
  })}
+ cardSettings?.let{card->
+  AlertDialog(onDismissRequest={if(!saving)cardSettings=null},title={Text("Configurar "+card.name)},text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedTextField(cardLimit,{cardLimit=it},label={Text("Limite (R$)")},enabled=!saving,singleLine=true,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(cardClosing,{cardClosing=it.take(2)},label={Text("Dia de fechamento")},enabled=!saving,singleLine=true,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(cardDue,{cardDue=it.take(2)},label={Text("Dia de vencimento")},enabled=!saving,singleLine=true,modifier=Modifier.fillMaxWidth())
+    if(cardError.isNotBlank())Text(cardError,color=MaterialTheme.colorScheme.error)
+   }
+  },confirmButton={TextButton(enabled=!saving,onClick={
+   val limit=runCatching{parseCents(cardLimit)}.getOrNull()
+   val closing=cardClosing.toIntOrNull();val due=cardDue.toIntOrNull()
+   if(limit==null||closing==null||due==null||closing !in 1..31||due !in 1..31){cardError="Confira o limite e os dias (1 a 31)."}
+   else scope.launch{saving=true;cardError="";try{Api.configureCard(s,card.id,limit,closing,due);cardSettings=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else cardError="Não foi possível salvar."}finally{saving=false}}
+  }){Text("Salvar")}},dismissButton={TextButton(enabled=!saving,onClick={cardSettings=null}){Text("Cancelar")}})
+ }
+ payCard?.let{card->
+  AlertDialog(onDismissRequest={if(!saving)payCard=null},title={Text("Confirmar pagamento já realizado?")},text={Column{Text("Registra "+money(card.pending)+" como realizado em "+month.toString()+". Não movimenta dinheiro nem cria outra despesa.");if(cardError.isNotBlank())Text(cardError,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!saving&&cardError.isBlank(),onClick={scope.launch{saving=true;try{Api.settleCard(s,card.id,month,card.pending);payCard=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else cardError="Não foi possível confirmar. Feche e atualize os dados antes de tentar novamente."}finally{saving=false}}}){Text("Confirmar")}},dismissButton={TextButton(enabled=!saving,onClick={payCard=null;revision++}){Text("Fechar")}})
+ }
  if(newSource)AlertDialog(onDismissRequest={if(!saving)newSource=false},title={Text("Novo meio de pagamento")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
   OutlinedTextField(sourceName,{sourceName=it.take(60)},label={Text("Nome")},enabled=!saving,modifier=Modifier.fillMaxWidth())
   Choice("Tipo",sourceKind,sourceTypes,!saving){sourceKind=it}

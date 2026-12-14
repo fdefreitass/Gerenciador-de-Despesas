@@ -79,7 +79,9 @@ object Api {
   val (start,end)=monthBounds(month)
   val entries=pages("/rest/v1/transactions?select=id,kind,description,category,amount_cents,occurred_on,status,payment_source_id,series_index,series_count,series_mode&user_id=eq."+s.userId+"&occurred_on=gte."+start+"&occurred_on=lt."+end+"&order=occurred_on.desc,id.asc",s).map{j->Entry(j.getString("id"),j.getString("kind"),j.getString("description"),j.getString("category"),j.getLong("amount_cents"),j.getString("occurred_on"),j.getString("status"),if(j.isNull("payment_source_id"))null else j.getString("payment_source_id"),if(j.isNull("series_index"))null else j.getInt("series_index"),if(j.isNull("series_count"))null else j.getInt("series_count"),if(j.isNull("series_mode"))null else j.getString("series_mode"))}
   val sources=pages("/rest/v1/payment_sources?select=id,name,kind,archived&user_id=eq."+s.userId+"&order=name.asc,id.asc",s).map{j->Source(j.getString("id"),j.getString("name"),j.getString("kind"),j.getBoolean("archived"))}
-  return MonthData(entries,sources)
+  val json=JSONArray(request("/rest/v1/rpc/card_invoice_overview","POST",valid(s),JSONObject().put("p_month",start)))
+  val cards=(0 until json.length()).map{i->val j=json.getJSONObject(i);CardInvoice(j.getString("id"),j.getString("name"),j.getBoolean("archived"),if(j.isNull("credit_limit_cents"))null else j.getLong("credit_limit_cents"),if(j.isNull("closing_day"))null else j.getInt("closing_day"),if(j.isNull("due_day"))null else j.getInt("due_day"),j.getLong("month_total"),j.getLong("month_pending"),j.getLong("month_settled"),j.getLong("total_planned"))}
+  return MonthData(entries,sources,cards)
  }
  suspend fun save(s:Session,d:Draft) {
   require(d.description.trim().isNotEmpty()) {"Informe a descrição."}
@@ -114,5 +116,16 @@ object Api {
   val date=java.time.LocalDate.parse(d.date);require(date.year in 1900..2100)
   val body=JSONObject().put("p_id",d.requestId).put("p_mode",d.mode).put("p_count",n).put("p_amount_cents",cents).put("p_kind",d.kind).put("p_description",d.description.trim()).put("p_category",d.category).put("p_first_date",d.date).put("p_source_id",d.sourceId?:JSONObject.NULL)
   request("/rest/v1/rpc/create_transaction_series","POST",valid(s),body)
+ }
+
+ suspend fun configureCard(s:Session,id:String,limit:Long,closing:Int,due:Int){
+  require(limit in 1L..99999999999L&&closing in 1..31&&due in 1..31)
+  val body=JSONObject().put("credit_limit_cents",limit).put("closing_day",closing).put("due_day",due)
+  val r=request("/rest/v1/payment_sources?id=eq."+id+"&user_id=eq."+s.userId+"&kind=eq.credit_card","PATCH",valid(s),body)
+  require(JSONArray(r).length()==1)
+ }
+ suspend fun settleCard(s:Session,id:String,month:YearMonth,expected:Long){
+  require(expected>0)
+  request("/rest/v1/rpc/settle_card_invoice","POST",valid(s),JSONObject().put("p_card",id).put("p_month",month.atDay(1).toString()).put("p_expected",expected))
  }
 }
