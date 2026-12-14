@@ -132,7 +132,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
  Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.5",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.6",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
    Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
   }
   Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
@@ -209,6 +209,8 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
+    key(month,revision){ProjectionPanel(s,month)}
+    Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
     val groups=rows.filter{it.kind=="expense"}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.toList().sortedByDescending{it.second}
     if(available&&groups.isEmpty())Text("Nenhuma despesa registrada neste período.")
@@ -321,4 +323,47 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   }
  },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());seriesPreview(d);require(java.time.LocalDate.parse(d.date).year in 1900..2100);invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor, quantidade e data."}}){Text(if(busy)"Registrando…" else if(pending)"Tentar novamente" else "Criar")}},dismissButton={TextButton(onClick={dismiss()},enabled=!busy){Text("Fechar")}})
  if(confirmClose)AlertDialog(onDismissRequest={confirmClose=false},title={Text("Confira o extrato")},text={Text("A solicitação pode ter sido registrada. Confira os meses envolvidos antes de criar outra série.")},confirmButton={TextButton(onClick={confirmClose=false;close()}){Text("Fechar mesmo assim")}},dismissButton={TextButton(onClick={confirmClose=false}){Text("Voltar")}})
+}
+
+@Composable private fun ProjectionPanel(s:Session,month:YearMonth){
+ var period by remember(month){mutableStateOf("6")}
+ var retry by remember{mutableIntStateOf(0)}
+ var rows by remember(month,period,retry){mutableStateOf<List<ProjectionMonth>?>(null)}
+ var failed by remember(month,period,retry){mutableStateOf(false)}
+ LaunchedEffect(s.userId,month,period,retry){
+  try{rows=Api.projection(s,month,period.toInt())}
+  catch(e:CancellationException){throw e}
+  catch(e:Exception){failed=true}
+ }
+ Text("Projeção financeira",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+ Text("Apenas lançamentos cadastrados. Meses sem registros não significam ausência de despesas. O acumulado não é saldo bancário.",style=MaterialTheme.typography.bodySmall)
+ Choice("Horizonte",period,listOf("3" to "3 meses","6" to "6 meses","12" to "12 meses")){period=it}
+ val data=rows
+ when{
+  failed->{Text("Não foi possível carregar a projeção.",color=MaterialTheme.colorScheme.error);TextButton(onClick={retry++}){Text("Tentar novamente")}}
+  data==null->LinearProgressIndicator(Modifier.fillMaxWidth())
+  else->{
+   Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+     Text("Resultado acumulado",style=MaterialTheme.typography.labelLarge)
+     val total=data.sumOf{it.projected}
+     Text(money(total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=if(total>=0)Color(0xFF16764B) else Color(0xFF9A3434))
+     Text("Receitas: "+money(data.sumOf{it.income})+" · Despesas: "+money(data.sumOf{it.expense}),style=MaterialTheme.typography.bodySmall)
+     Text("Meses com resultado negativo: "+data.count{it.projected<0})
+    }
+   }
+   data.forEach{r->
+    Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+     Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+       Text(r.month.format(DateTimeFormatter.ofPattern("MM/yyyy")),fontWeight=FontWeight.SemiBold)
+       Text(if(r.entries==0)"Sem registros" else money(r.projected),color=if(r.projected<0)Color(0xFF9A3434) else Color(0xFF193D2B),fontWeight=FontWeight.Bold)
+      }
+      Text("Receitas: "+money(r.income)+" · Despesas: "+money(r.expense),style=MaterialTheme.typography.bodySmall)
+      Text("Realizado: "+money(r.realized)+" · Acumulado: "+money(r.cumulative),style=MaterialTheme.typography.bodySmall)
+     }
+    }
+   }
+  }
+ }
 }
