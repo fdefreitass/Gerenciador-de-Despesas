@@ -39,7 +39,7 @@ fun writeFinancialPdf(r:FinancialReport,out:OutputStream){
  var pageNumber=0
  var y=0f
  fun finishPage(){
-  page?.let{p->paint.typeface=Typeface.DEFAULT;paint.textSize=9f;p.canvas.drawText("Minhas finanças • Alpha 0.8     |     Página "+pageNumber,42f,809f,paint);doc.finishPage(p)}
+  page?.let{p->paint.typeface=Typeface.DEFAULT;paint.textSize=9f;p.canvas.drawText("O Analista • Alpha 0.11     |     Página "+pageNumber,42f,809f,paint);doc.finishPage(p)}
   page=null
  }
  fun newPage(){
