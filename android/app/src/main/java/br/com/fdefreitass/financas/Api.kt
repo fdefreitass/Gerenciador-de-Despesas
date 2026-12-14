@@ -7,12 +7,21 @@ import org.json.JSONArray
 import java.net.URL
 import java.net.HttpURLConnection
 import java.time.YearMonth
+import android.content.Context
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-data class Session(val userId:String,val token:String,val refreshToken:String)
+data class Session(val userId:String,var token:String,var refreshToken:String,var expiresAt:Long)
 class ApiError(val status:Int):Exception("Falha de comunicação ($status).")
 object Api {
  private val base=BuildConfig.SUPABASE_URL
  private val key=BuildConfig.SUPABASE_KEY
+ private lateinit var vault:SessionVault
+ private val refreshLock=Mutex()
+ fun init(context:Context){vault=SessionVault(context)}
+ fun forget(){runCatching{vault.clear()}}
+ private fun persist(s:Session){try{vault.save(s.refreshToken)}catch(_:Exception){forget()}}
+ private fun now()=System.currentTimeMillis()/1000
  private suspend fun request(path:String, method:String="GET", token:String?=null, body:JSONObject?=null):String=withContext(Dispatchers.IO) {
   val conn=URL(base+path).openConnection() as HttpURLConnection
   try {
@@ -33,14 +42,34 @@ object Api {
  }
  private fun session(body:String):Session {
   val j=JSONObject(body)
-  return Session(j.getJSONObject("user").getString("id"),j.getString("access_token"),j.getString("refresh_token"))
+  return Session(j.getJSONObject("user").getString("id"),j.getString("access_token"),j.getString("refresh_token"),j.optLong("expires_at",now()+j.optLong("expires_in",3600)))
  }
- suspend fun login(email:String,password:String)=session(request("/auth/v1/token?grant_type=password","POST",body=JSONObject().put("email",email).put("password",password)))
- suspend fun logout(s:Session){request("/auth/v1/logout?scope=local","POST",s.token)}
+ private suspend fun refresh(token:String):Session {
+  try{return session(request("/auth/v1/token?grant_type=refresh_token","POST",body=JSONObject().put("refresh_token",token)))}
+  catch(e:ApiError){if(e.status in listOf(400,401,403)){forget();throw ApiError(401)};throw e}
+ }
+ suspend fun login(email:String,password:String):Session=refreshLock.withLock{
+  val s=session(request("/auth/v1/token?grant_type=password","POST",body=JSONObject().put("email",email).put("password",password)))
+  persist(s);s
+ }
+ suspend fun restore():Session?=refreshLock.withLock{
+  val token=try{vault.read()}catch(_:Exception){forget();null}
+  if(token==null)null else try{refresh(token).also{persist(it)}}catch(e:ApiError){if(e.status==401)null else throw e}
+ }
+ private suspend fun valid(s:Session):String=refreshLock.withLock{
+  if(s.expiresAt<=now()+60){
+   val next=refresh(s.refreshToken)
+   require(next.userId==s.userId)
+   s.token=next.token;s.refreshToken=next.refreshToken;s.expiresAt=next.expiresAt
+   persist(s)
+  }
+  s.token
+ }
+ suspend fun logout(s:Session){try{request("/auth/v1/logout?scope=local","POST",valid(s))}finally{forget()}}
  private suspend fun pages(path:String,s:Session):List<JSONObject> {
   val all=mutableListOf<JSONObject>();var offset=0
   while(true){
-   val j=JSONArray(request(path+"&limit=500&offset="+offset,token=s.token))
+   val j=JSONArray(request(path+"&limit=500&offset="+offset,token=valid(s)))
    for(i in 0 until j.length())all.add(j.getJSONObject(i))
    if(j.length()<500)return all
    offset+=j.length()
@@ -57,14 +86,24 @@ object Api {
   require(d.description.trim().length<=120)
   java.time.LocalDate.parse(d.date)
   val body=JSONObject().put("kind",d.kind).put("description",d.description.trim()).put("category",d.category).put("amount_cents",parseCents(d.amount)).put("occurred_on",d.date).put("status",d.status).put("payment_source_id",d.sourceId?:JSONObject.NULL)
-  if(d.id==null) request("/rest/v1/transactions","POST",s.token,body.put("user_id",s.userId))
+  if(d.id==null) request("/rest/v1/transactions","POST",valid(s),body.put("user_id",s.userId))
   else {
-   val r=request("/rest/v1/transactions?id=eq."+d.id+"&user_id=eq."+s.userId,"PATCH",s.token,body)
+   val r=request("/rest/v1/transactions?id=eq."+d.id+"&user_id=eq."+s.userId,"PATCH",valid(s),body)
    require(JSONArray(r).length()==1) {"Lançamento não encontrado."}
   }
  }
  suspend fun delete(s:Session,id:String){
-  val r=request("/rest/v1/transactions?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",s.token)
+  val r=request("/rest/v1/transactions?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
   require(JSONArray(r).length()==1) {"Lançamento não encontrado."}
+ }
+
+ suspend fun addSource(s:Session,name:String,kind:String){
+  require(name.trim().length in 1..60)
+  require(kind in listOf("bank","cash","credit_card","other"))
+  request("/rest/v1/payment_sources","POST",valid(s),JSONObject().put("name",name.trim()).put("kind",kind).put("user_id",s.userId))
+ }
+ suspend fun archiveSource(s:Session,source:Source){
+  val r=request("/rest/v1/payment_sources?id=eq."+source.id+"&user_id=eq."+s.userId,"PATCH",valid(s),JSONObject().put("archived",!source.archived))
+  require(JSONArray(r).length()==1)
  }
 }

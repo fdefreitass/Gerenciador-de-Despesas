@@ -18,6 +18,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -25,16 +30,31 @@ import java.util.Locale
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
+  Api.init(applicationContext)
   setContent { MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF193D2B),background=Color(0xFFF6F7F4),surface=Color.White)){
-   Surface(Modifier.fillMaxSize()){ App {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))} }
+   Surface(Modifier.fillMaxSize()){ App(lifecycle) {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))} }
   }}
  }
 }
-@Composable private fun App(openWeb:()->Unit){
+@Composable private fun App(lifecycle:Lifecycle,openWeb:()->Unit){
  var session by remember {mutableStateOf<Session?>(null)}
+ var restoring by remember{mutableStateOf(true)}
+ var restoreError by remember{mutableStateOf(false)}
+ var attempt by remember{mutableIntStateOf(0)}
+ LaunchedEffect(attempt){
+  restoring=true;restoreError=false
+  try{session=Api.restore()}catch(e:CancellationException){throw e}catch(_:Exception){restoreError=true}finally{restoring=false}
+ }
  val s=session
- if(s==null) Login(openWeb){session=it}
- else key(s.userId){Dashboard(s){session=null}}
+ when {
+  restoring->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+  restoreError->Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center){
+   Text("Não foi possível restaurar sua sessão.");Button(onClick={attempt++}){Text("Tentar novamente")}
+   TextButton(onClick={Api.forget();restoreError=false}){Text("Entrar novamente")}
+  }
+  s==null->Login(openWeb){session=it}
+  else->key(s.userId){Dashboard(s,lifecycle){Api.forget();session=null}}
+ }
 }
 @Composable private fun Login(openWeb:()->Unit,onLogin:(Session)->Unit){
  var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")}
@@ -59,46 +79,156 @@ class MainActivity:ComponentActivity(){
   DropdownMenu(expanded,{expanded=false}){values.forEach{v->DropdownMenuItem(text={Text(v.second)},onClick={expanded=false;onChange(v.first)})}}
  }}
 }
-@Composable private fun Dashboard(s:Session,onLogout:()->Unit){
+private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro","credit_card" to "Cartão de crédito","other" to "Outros")
+@Composable private fun Dashboard(s:Session,lifecycle:Lifecycle,onLogout:()->Unit){
  var month by remember{mutableStateOf(YearMonth.now())}
  var data by remember{mutableStateOf<MonthData?>(null)}
+ var loadedMonth by remember{mutableStateOf<YearMonth?>(null)}
  var draft by remember{mutableStateOf<Draft?>(null)}
  var deleting by remember{mutableStateOf<Entry?>(null)}
+ var newSource by remember{mutableStateOf(false)}
+ var sourceName by remember{mutableStateOf("")};var sourceKind by remember{mutableStateOf("bank")}
  var revision by remember{mutableIntStateOf(0)}
+ var tab by remember{mutableIntStateOf(0)}
+ var search by remember{mutableStateOf("")};var kindFilter by remember{mutableStateOf("")};var statusFilter by remember{mutableStateOf("")};var sourceFilter by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(true)};var saving by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
+ val idle by rememberUpdatedState(!loading&&!saving&&draft==null&&deleting==null&&!newSource)
  fun fail(e:Exception){if(e is ApiError&&e.status==401){onLogout()}else error="Não foi possível concluir. Confira a conexão e tente novamente."}
- LaunchedEffect(month,revision){loading=true;data=null;error="";try{data=Api.load(s,month)}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{loading=false}}
- val rows=data?.entries.orEmpty()
- Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge);TextButton(onClick={scope.launch{try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving){Text("Sair")}}
-  Text("Suas finanças",style=MaterialTheme.typography.headlineLarge)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){OutlinedButton(onClick={month=month.minusMonths(1)},enabled=!saving){Text("‹")};Text(month.format(DateTimeFormatter.ofPattern("MM/yyyy",Locale.forLanguageTag("pt-BR"))));OutlinedButton(onClick={month=month.plusMonths(1)},enabled=!saving){Text("›")}}
-  Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF193D2B),contentColor=Color.White),modifier=Modifier.fillMaxWidth()){
-   Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Resultado previsto do mês");Text(if(data==null)"—" else money(result(rows)),style=MaterialTheme.typography.headlineMedium);Text("Realizado: "+if(data==null)"—" else money(result(rows,true)))}
-  }
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   Card(Modifier.weight(1f)){Column(Modifier.padding(14.dp)){Text("Receitas");Text(if(data==null)"—" else money(rows.filter{it.kind=="income"}.sumOf{it.cents}))}}
-   Card(Modifier.weight(1f)){Column(Modifier.padding(14.dp)){Text("Despesas");Text(if(data==null)"—" else money(rows.filter{it.kind=="expense"}.sumOf{it.cents}))}}
-  }
-  Button(onClick={draft=Draft(date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())},enabled=!saving&&!loading&&data!=null,modifier=Modifier.fillMaxWidth()){Text("+ Novo lançamento")}
-  Text("Lançamentos do mês",style=MaterialTheme.typography.titleLarge)
-  if(loading)CircularProgressIndicator()
-  if(data!=null&&rows.isEmpty())Text("Nenhum lançamento neste mês.")
-  rows.forEach{r->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);Text((if(r.kind=="expense")"−" else "+")+money(r.cents))}
-   Text(r.category+" · "+r.date+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
-   data?.sources?.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
-   Row{TextButton(onClick={draft=r.draft()},enabled=!saving){Text("Editar")};TextButton(onClick={deleting=r},enabled=!saving){Text("Excluir")}}
-  }}}
-  if(error.isNotBlank()){Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick={revision++}){Text("Atualizar")}}
-  Text("Alpha · Sincronizado ao Supabase ao atualizar. Somente dados fictícios.",style=MaterialTheme.typography.bodySmall)
-  TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar dados")}
+ LaunchedEffect(month,revision){
+  loading=true
+  if(loadedMonth!=month)data=null
+  error=""
+  try{data=Api.load(s,month);loadedMonth=month}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{loading=false}
  }
- draft?.let{d->EntryDialog(d,data?.sources.orEmpty(),saving,{draft=it},{draft=null},{
+ DisposableEffect(lifecycle){
+  val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_RESUME&&idle)revision++}
+  lifecycle.addObserver(observer)
+  onDispose{lifecycle.removeObserver(observer)}
+ }
+ LaunchedEffect(lifecycle){while(true){delay(60000);if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)&&idle)revision++}}
+ val rows=if(loadedMonth==month)data?.entries.orEmpty() else emptyList()
+ val sources=data?.sources.orEmpty()
+ val shown=rows.filter{(kindFilter.isEmpty()||it.kind==kindFilter)&&(statusFilter.isEmpty()||it.status==statusFilter)&&(sourceFilter.isEmpty()||(sourceFilter=="unassigned"&&it.sourceId==null)||it.sourceId==sourceFilter)&&(it.description.contains(search,true)||it.category.contains(search,true))}
+ val available=data!=null&&loadedMonth==month
+ val expenses=rows.filter{it.kind=="expense"}.sumOf{it.cents}
+ val income=rows.filter{it.kind=="income"}.sumOf{it.cents}
+ fun addEntry(){draft=Draft(date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())}
+ fun editEntry(r:Entry){draft=r.draft()}
+ fun settle(r:Entry){scope.launch{saving=true;error="";try{Api.save(s,r.draft().copy(status="settled"));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}
+ Scaffold(containerColor=Color(0xFFF6F7F4),bottomBar={NavigationBar(containerColor=Color.White){
+  listOf("⌂" to "Início","≡" to "Extrato","▤" to "Contas","◔" to "Análise").forEachIndexed{index,item->
+   NavigationBarItem(selected=tab==index,onClick={tab=index},enabled=!saving,icon={Text(item.first,style=MaterialTheme.typography.titleLarge)},label={Text(item.second)})
+  }
+ }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
+ Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.3",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
+  }
+  Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+  if(tab!=2){
+   Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+    Row(Modifier.fillMaxWidth().padding(6.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+     TextButton(onClick={month=month.minusMonths(1)},enabled=!saving){Text("‹",style=MaterialTheme.typography.headlineSmall)}
+     Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy",Locale.forLanguageTag("pt-BR"))).replaceFirstChar{it.titlecase(Locale.forLanguageTag("pt-BR"))},fontWeight=FontWeight.SemiBold)
+     TextButton(onClick={month=month.plusMonths(1)},enabled=!saving){Text("›",style=MaterialTheme.typography.headlineSmall)}
+    }
+   }
+  }
+  if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+  if(error.isNotBlank()){Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick={revision++},enabled=!loading&&!saving){Text("Tentar novamente")}}
+  when(tab){
+   0->{
+    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF193D2B),contentColor=Color.White),modifier=Modifier.fillMaxWidth()){
+     Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+      Text("Resultado previsto do mês",style=MaterialTheme.typography.labelLarge)
+      Text(if(available)money(result(rows)) else "—",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
+      Text("Realizado: "+if(available)money(result(rows,true)) else "—",color=Color(0xFFCCE2D2))
+      Text("Receitas menos despesas · não é saldo bancário",style=MaterialTheme.typography.bodySmall,color=Color(0xFFCCE2D2))
+     }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+     Metric("Receitas",if(available)money(income) else "—",Color(0xFF16764B),Modifier.weight(1f))
+     Metric("Despesas",if(available)money(expenses) else "—",Color(0xFF9A3434),Modifier.weight(1f))
+    }
+    Button(onClick={addEntry()},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Novo lançamento")}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Recentes",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold);TextButton(onClick={tab=1}){Text("Ver todos")}}
+    if(available&&rows.isEmpty())Text("Nenhum lançamento neste mês.")
+    rows.take(5).forEach{r->EntryCard(r,sources,!saving&&!loading,{editEntry(r)},{deleting=r},{settle(r)})}
+   }
+   1->{
+    OutlinedTextField(search,{search=it},label={Text("Buscar descrição ou categoria")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     Box(Modifier.weight(1f)){Choice("Tipo",kindFilter,listOf("" to "Todos","income" to "Receitas","expense" to "Despesas")){kindFilter=it}}
+     Box(Modifier.weight(1f)){Choice("Situação",statusFilter,listOf("" to "Todas","planned" to "Previstos","settled" to "Realizados")){statusFilter=it}}
+    }
+    Choice("Meio de pagamento",sourceFilter,listOf("" to "Todos","unassigned" to "Sem vínculo")+sources.map{it.id to it.name}){sourceFilter=it}
+    Text(if(available)shown.size.toString()+" lançamentos" else "—",style=MaterialTheme.typography.labelLarge)
+    if(available&&shown.isEmpty())Text("Nenhum lançamento encontrado.")
+    shown.forEach{r->EntryCard(r,sources,!saving&&!loading,{editEntry(r)},{deleting=r},{settle(r)})}
+   }
+   2->{
+    Text("Cadastre apenas nomes dos meios de pagamento, sem senhas ou números de cartão.")
+    Button(onClick={sourceName="";sourceKind="bank";newSource=true},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar conta ou cartão")}
+    if(available&&sources.isEmpty())Text("Você ainda não cadastrou meios de pagamento.")
+    sources.sortedBy{it.archived}.forEach{source->
+     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+      Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+       Column(Modifier.weight(1f)){Text(source.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text((sourceTypes.find{it.first==source.kind}?.second?:source.kind)+if(source.archived)" · Arquivado" else "",style=MaterialTheme.typography.bodySmall)}
+       TextButton(enabled=!saving&&!loading,onClick={scope.launch{saving=true;error="";try{Api.archiveSource(s,source);revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text(if(source.archived)"Reativar" else "Arquivar")}
+      }
+     }
+    }
+    Text("Nesta versão, cartões são meios de pagamento. Controle de faturas, limite e saldo bancário ainda não estão disponíveis.",style=MaterialTheme.typography.bodySmall)
+   }
+   3->{
+    Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
+    val groups=rows.filter{it.kind=="expense"}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.toList().sortedByDescending{it.second}
+    if(available&&groups.isEmpty())Text("Nenhuma despesa registrada neste período.")
+    groups.forEach{(category,cents)->
+     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+      Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(category,fontWeight=FontWeight.SemiBold);Text(money(cents))}
+       LinearProgressIndicator(progress={if(expenses>0)(cents.toDouble()/expenses).toFloat().coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth())
+       Text(if(expenses>0)String.format(Locale.forLanguageTag("pt-BR"),"%.1f%% das despesas",cents.toDouble()*100/expenses) else "0%",style=MaterialTheme.typography.bodySmall)
+      }
+     }
+    }
+   }
+  }
+  Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=Color(0xFF63716A))
+  Spacer(Modifier.height(70.dp))
+ }}
+ draft?.let{d->EntryDialog(d,sources,saving,{draft=it},{draft=null},{
   scope.launch{saving=true;error="";try{Api.save(s,d);draft=null;month=YearMonth.from(java.time.LocalDate.parse(d.date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
  },error)}
- deleting?.let{r->AlertDialog(onDismissRequest={if(!saving)deleting=null},title={Text("Excluir lançamento?")},text={Text(r.description)},confirmButton={TextButton(enabled=!saving,onClick={scope.launch{saving=true;try{Api.delete(s,r.id);deleting=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Excluir")}},dismissButton={TextButton(onClick={deleting=null},enabled=!saving){Text("Cancelar")}})}
+ deleting?.let{r->AlertDialog(onDismissRequest={if(!saving)deleting=null},title={Text("Excluir lançamento?")},text={Column{Text(r.description);if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!saving,onClick={scope.launch{saving=true;error="";try{Api.delete(s,r.id);deleting=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Excluir")}},dismissButton={TextButton(onClick={deleting=null},enabled=!saving){Text("Cancelar")}})}
+ if(newSource)AlertDialog(onDismissRequest={if(!saving)newSource=false},title={Text("Novo meio de pagamento")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+  OutlinedTextField(sourceName,{sourceName=it.take(60)},label={Text("Nome")},enabled=!saving,modifier=Modifier.fillMaxWidth())
+  Choice("Tipo",sourceKind,sourceTypes,!saving){sourceKind=it}
+  if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+ }},confirmButton={TextButton(enabled=!saving&&sourceName.isNotBlank(),onClick={scope.launch{saving=true;error="";try{Api.addSource(s,sourceName,sourceKind);newSource=false;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Salvar")}},dismissButton={TextButton(onClick={newSource=false},enabled=!saving){Text("Cancelar")}})
+}
+@Composable private fun Metric(label:String,value:String,color:Color,modifier:Modifier=Modifier){
+ Card(modifier=modifier,colors=CardDefaults.cardColors(containerColor=Color.White)){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+   Text(label,style=MaterialTheme.typography.labelMedium);Text(value,color=color,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+  }
+ }
+}
+@Composable private fun EntryCard(r:Entry,sources:List<Source>,enabled:Boolean,onEdit:()->Unit,onDelete:()->Unit,onSettle:()->Unit){
+ Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)){
+  Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+    Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+    Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")Color(0xFF9A3434) else Color(0xFF16764B),fontWeight=FontWeight.Bold)
+   }
+   Text(r.category+" · "+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
+   sources.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
+   Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned")TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
+  }
+ }
 }
 @Composable private fun EntryDialog(d:Draft,sources:List<Source>,busy:Boolean,change:(Draft)->Unit,close:()->Unit,save:()->Unit,error:String){
  var invalid by remember{mutableStateOf("")}
