@@ -176,4 +176,28 @@ object Api {
   val a=j.getJSONArray("alerts")
   return AlertSnapshot(j.getLong("total"),(0 until a.length()).map{i->val x=a.getJSONObject(i);FinancialAlert(x.getString("id"),x.getString("kind"),x.getString("severity"),x.getString("title"),x.getString("due_date"),x.getLong("amount"),x.getLong("items"))})
  }
+
+ suspend fun accountPosition(s:Session,date:String):AccountPosition{
+  val j=JSONObject(request("/rest/v1/rpc/account_position","POST",valid(s),JSONObject().put("p_as_of",date)))
+  val a=j.getJSONArray("accounts");val t=j.getJSONArray("transfers")
+  return AccountPosition(j.getString("as_of"),(0 until a.length()).map{i->val x=a.getJSONObject(i);AccountBalance(x.getString("id"),x.getString("name"),x.getBoolean("archived"),x.getString("kind"),if(x.isNull("opening_date"))null else x.getString("opening_date"),if(x.isNull("opening_cents"))null else x.getLong("opening_cents"),if(x.isNull("balance"))null else x.getLong("balance"))},j.getLong("total"),j.getInt("configured"),(0 until t.length()).map{i->val x=t.getJSONObject(i);AccountTransfer(x.getString("id"),x.getString("from_name"),x.getString("to_name"),x.getLong("amount_cents"),x.getString("occurred_on"),x.getString("description"))})
+ }
+ suspend fun saveOpening(s:Session,a:AccountBalance,date:String,amount:Long){
+  require(java.time.LocalDate.parse(date)<=java.time.LocalDate.now())
+  require(amount in -99999999999L..99999999999L)
+  if(a.openingDate==null)request("/rest/v1/account_openings","POST",valid(s),JSONObject().put("user_id",s.userId).put("source_id",a.id).put("opening_date",date).put("opening_cents",amount))
+  else {
+   val r=request("/rest/v1/account_openings?user_id=eq."+s.userId+"&source_id=eq."+a.id,"PATCH",valid(s),JSONObject().put("opening_cents",amount))
+   require(JSONArray(r).length()==1)
+  }
+ }
+ suspend fun transfer(s:Session,id:String,from:String,to:String,date:String,amount:Long,description:String){
+  require(from!=to&&amount in 1L..99999999999L&&description.length<=120)
+  require(java.time.LocalDate.parse(date)<=java.time.LocalDate.now())
+  request("/rest/v1/account_transfers?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("from_id",from).put("to_id",to).put("occurred_on",date).put("amount_cents",amount).put("description",description),prefer="resolution=ignore-duplicates,return=minimal")
+ }
+ suspend fun deleteTransfer(s:Session,id:String){
+  val r=request("/rest/v1/account_transfers?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
+  require(JSONArray(r).length()==1)
+ }
 }
