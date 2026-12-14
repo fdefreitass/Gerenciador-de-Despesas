@@ -132,7 +132,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }},floatingActionButton={if((tab==0||tab==1)&&available&&!loading&&!saving)FloatingActionButton(onClick={addEntry()},containerColor=Color(0xFF193D2B),contentColor=Color.White){Text("+",style=MaterialTheme.typography.headlineMedium)}}){padding->
  Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.6",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column{Text("MINHAS FINANÇAS",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold);Text("ALPHA 0.7",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
    Row{TextButton(onClick={revision++},enabled=!saving&&!loading){Text("Atualizar")};TextButton(onClick={scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},enabled=!saving&&!loading){Text("Sair")}}
   }
   Text(listOf("Visão geral","Seus lançamentos","Contas e cartões","Análise do mês")[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
@@ -209,6 +209,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
+    PlanningPanel(s,month,revision)
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",Color(0xFF193D2B),Modifier.fillMaxWidth())
@@ -366,4 +367,96 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    }
   }
  }
+}
+
+@Composable private fun PlanningPanel(s:Session,month:YearMonth,revision:Int){
+ val scope=rememberCoroutineScope()
+ var reload by remember{mutableIntStateOf(0)}
+ var data by remember(month,revision,reload){mutableStateOf<Planning?>(null)}
+ var loadError by remember(month,revision,reload){mutableStateOf(false)}
+ var busy by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf("")}
+ var category by remember{mutableStateOf("Alimentação")}
+ var limit by remember{mutableStateOf("")}
+ var goalName by remember{mutableStateOf("")}
+ var target by remember{mutableStateOf("")}
+ var due by remember{mutableStateOf("")}
+ var createId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
+ var createPending by remember{mutableStateOf(false)}
+ var goal by remember{mutableStateOf<SavingsGoal?>(null)}
+ var contribution by remember{mutableStateOf("")}
+ var contributionId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
+ var contributionDate by remember{mutableStateOf(java.time.LocalDate.now().toString())}
+ var contributionPending by remember{mutableStateOf(false)}
+ var deleteGoal by remember{mutableStateOf<SavingsGoal?>(null)}
+ var deleteBudget by remember{mutableStateOf<Budget?>(null)}
+ LaunchedEffect(s.userId,month,revision,reload){
+  try{data=Api.planning(s,month)}catch(e:CancellationException){throw e}catch(_:Exception){loadError=true}
+ }
+ fun act(block:suspend ()->Unit){
+  if(busy)return
+  scope.launch{
+   busy=true;error=""
+   try{block();reload++}catch(e:CancellationException){throw e}catch(_:Exception){error="Não foi possível confirmar. Confira os dados ou tente novamente."}finally{busy=false}
+  }
+ }
+ Text("Orçamentos e metas",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+ Text("Limites por categoria no mês selecionado. As contribuições para metas não alteram o extrato.",style=MaterialTheme.typography.bodySmall)
+ Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+   Text("Orçamento mensal",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+   Choice("Categoria",category,categories.getValue("expense").map{it to it},!busy){category=it}
+   OutlinedTextField(limit,{limit=it},label={Text("Limite mensal (R$)")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+   Button(enabled=!busy&&limit.isNotBlank(),onClick={act{Api.saveBudget(s,month,category,parseCents(limit));limit=""}},modifier=Modifier.fillMaxWidth()){Text("Salvar orçamento")}
+  }
+ }
+ data?.budgets.orEmpty().forEach{b->
+  val pct=b.committed.toDouble()/b.limit*100
+  Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+   Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(b.category,fontWeight=FontWeight.SemiBold);Text(String.format(Locale.forLanguageTag("pt-BR"),"%.0f%%",pct))}
+    LinearProgressIndicator(progress={(pct/100).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+    Text(money(b.committed)+" de "+money(b.limit)+" · Realizado: "+money(b.realized))
+    Text(if(pct>100)"Orçamento ultrapassado" else if(pct>=80)"Atenção: próximo do limite" else "Dentro do orçamento",color=if(pct>=80)Color(0xFF9A3434) else Color(0xFF16764B))
+    Text("Restante previsto: "+money(b.limit-b.committed))
+    Row{TextButton(enabled=!busy,onClick={category=b.category;limit=java.math.BigDecimal.valueOf(b.limit,2).toPlainString().replace('.',',')}){Text("Editar")};TextButton(enabled=!busy,onClick={deleteBudget=b}){Text("Excluir")}}
+   }
+  }
+ }
+ Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+   Text("Nova meta financeira",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+   OutlinedTextField(goalName,{goalName=it.take(80)},label={Text("Nome da meta")},enabled=!busy&&!createPending,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(target,{target=it},label={Text("Objetivo (R$)")},enabled=!busy&&!createPending,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(due,{due=it},label={Text("Prazo opcional (AAAA-MM-DD)")},enabled=!busy&&!createPending,modifier=Modifier.fillMaxWidth())
+   Button(enabled=!busy&&goalName.isNotBlank()&&target.isNotBlank(),onClick={act{
+    val cents=parseCents(target);val date=due.takeIf{it.isNotBlank()};if(date!=null)java.time.LocalDate.parse(date)
+    createPending=true;Api.createGoal(s,createId,goalName,cents,date);goalName="";target="";due="";createId=java.util.UUID.randomUUID().toString();createPending=false
+   }},modifier=Modifier.fillMaxWidth()){Text(if(createPending)"Tentar novamente" else "Criar meta")}
+  }
+ }
+ data?.goals.orEmpty().forEach{g->
+  val pct=g.saved.toDouble()/g.target*100
+  Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()){
+   Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(g.name,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(String.format(Locale.forLanguageTag("pt-BR"),"%.0f%%",pct))}
+    LinearProgressIndicator(progress={(pct/100).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+    Text(money(g.saved)+" de "+money(g.target))
+    Text(if(g.saved>=g.target)"Meta atingida" else "Faltam "+money(g.target-g.saved))
+    g.due?.let{Text("Prazo: "+it.split("-").reversed().joinToString("/"))}
+    Button(enabled=!busy,onClick={contribution="";contributionPending=false;contributionId=java.util.UUID.randomUUID().toString();contributionDate=java.time.LocalDate.now().toString();goal=g;error=""},modifier=Modifier.fillMaxWidth()){Text("Registrar contribuição")}
+    TextButton(enabled=!busy,onClick={deleteGoal=g}){Text("Excluir meta")}
+   }
+  }
+ }
+ if(data==null&&!loadError)LinearProgressIndicator(Modifier.fillMaxWidth())
+ if(loadError){Text("Falha ao consultar planejamento.");TextButton(enabled=!busy,onClick={reload++}){Text("Tentar novamente")}}
+ if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+ goal?.let{g->AlertDialog(onDismissRequest={if(!busy&&!contributionPending)goal=null},title={Text("Contribuição: "+g.name)},text={Column{
+  Text("Registre um valor já reservado. Não movimenta dinheiro nem altera despesas.")
+  OutlinedTextField(contribution,{contribution=it},label={Text("Valor (R$)")},enabled=!busy&&!contributionPending,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+  if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+ }},confirmButton={TextButton(enabled=!busy&&contribution.isNotBlank(),onClick={act{val cents=parseCents(contribution);contributionPending=true;Api.contribute(s,contributionId,g.id,cents,contributionDate);goal=null;contributionPending=false}}){Text(if(contributionPending)"Tentar novamente" else "Registrar")}},dismissButton={TextButton(enabled=!busy&&!contributionPending,onClick={goal=null}){Text("Cancelar")}})}
+ deleteGoal?.let{g->AlertDialog(onDismissRequest={if(!busy)deleteGoal=null},title={Text("Excluir meta?")},text={Text("Exclui a meta e suas contribuições, sem alterar o extrato.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteGoal(s,g.id);deleteGoal=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteGoal=null}){Text("Cancelar")}})}
+ deleteBudget?.let{b->AlertDialog(onDismissRequest={if(!busy)deleteBudget=null},title={Text("Excluir orçamento?")},text={Text("Exclui o limite da categoria sem alterar despesas.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteBudget(s,month,b.category);deleteBudget=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteBudget=null}){Text("Cancelar")}})}
 }

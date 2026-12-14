@@ -22,7 +22,7 @@ object Api {
  fun forget(){runCatching{vault.clear()}}
  private fun persist(s:Session){try{vault.save(s.refreshToken)}catch(_:Exception){forget()}}
  private fun now()=System.currentTimeMillis()/1000
- private suspend fun request(path:String, method:String="GET", token:String?=null, body:JSONObject?=null):String=withContext(Dispatchers.IO) {
+ private suspend fun request(path:String, method:String="GET", token:String?=null, body:JSONObject?=null,prefer:String?=null):String=withContext(Dispatchers.IO) {
   val conn=URL(base+path).openConnection() as HttpURLConnection
   try {
    conn.requestMethod=method; conn.connectTimeout=15000; conn.readTimeout=15000
@@ -31,6 +31,7 @@ object Api {
    conn.setRequestProperty("Accept","application/json")
    if(token!=null) conn.setRequestProperty("Authorization","Bearer "+token)
    if(method=="PATCH"||method=="DELETE") conn.setRequestProperty("Prefer","return=representation")
+   if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
    if(body!=null) {
     conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json")
     conn.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}
@@ -133,5 +134,31 @@ object Api {
   require(count in 1..12)
   val response=JSONArray(request("/rest/v1/rpc/monthly_financial_projection","POST",valid(s),JSONObject().put("p_start",month.atDay(1).toString()).put("p_months",count)))
   return (0 until response.length()).map{i->val j=response.getJSONObject(i);ProjectionMonth(java.time.LocalDate.parse(j.getString("month")),j.getLong("income"),j.getLong("expense"),j.getLong("realized"),j.getLong("projected"),j.getLong("cumulative"),j.getInt("entries"))}
+ }
+
+ suspend fun planning(s:Session,month:YearMonth):Planning {
+  val j=JSONObject(request("/rest/v1/rpc/planning_overview","POST",valid(s),JSONObject().put("p_month",month.atDay(1).toString())))
+  val b=j.getJSONArray("budgets");val g=j.getJSONArray("goals")
+  return Planning((0 until b.length()).map{i->val x=b.getJSONObject(i);Budget(x.getString("category"),x.getLong("limit_cents"),x.getLong("committed"),x.getLong("realized"))},(0 until g.length()).map{i->val x=g.getJSONObject(i);SavingsGoal(x.getString("id"),x.getString("name"),x.getLong("target_cents"),x.getLong("saved"),if(x.isNull("due_date"))null else x.getString("due_date"))})
+ }
+ suspend fun saveBudget(s:Session,month:YearMonth,category:String,limit:Long){
+  require(limit in 1L..99999999999L)
+  request("/rest/v1/monthly_budgets?on_conflict=user_id,month,category","POST",valid(s),JSONObject().put("user_id",s.userId).put("month",month.atDay(1).toString()).put("category",category).put("limit_cents",limit),prefer="resolution=merge-duplicates,return=minimal")
+ }
+ suspend fun deleteBudget(s:Session,month:YearMonth,category:String){
+  val encoded=java.net.URLEncoder.encode(category,Charsets.UTF_8.name()).replace("+","%20")
+  request("/rest/v1/monthly_budgets?user_id=eq."+s.userId+"&month=eq."+month.atDay(1)+"&category=eq."+encoded,"DELETE",valid(s))
+ }
+ suspend fun createGoal(s:Session,id:String,name:String,target:Long,due:String?){
+  require(name.trim().length in 1..80&&target in 1L..99999999999L)
+  if(due!=null)java.time.LocalDate.parse(due)
+  request("/rest/v1/savings_goals?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("name",name.trim()).put("target_cents",target).put("due_date",due?:JSONObject.NULL),prefer="resolution=ignore-duplicates,return=minimal")
+ }
+ suspend fun contribute(s:Session,id:String,goal:String,amount:Long,date:String){
+  require(amount in 1L..99999999999L)
+  request("/rest/v1/goal_contributions?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("goal_id",goal).put("amount_cents",amount).put("occurred_on",date),prefer="resolution=ignore-duplicates,return=minimal")
+ }
+ suspend fun deleteGoal(s:Session,id:String){
+  request("/rest/v1/savings_goals?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
  }
 }
