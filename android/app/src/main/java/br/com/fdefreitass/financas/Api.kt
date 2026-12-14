@@ -77,7 +77,7 @@ object Api {
  }
  suspend fun load(s:Session,month:YearMonth):MonthData {
   val (start,end)=monthBounds(month)
-  val entries=pages("/rest/v1/transactions?select=id,kind,description,category,amount_cents,occurred_on,status,payment_source_id&user_id=eq."+s.userId+"&occurred_on=gte."+start+"&occurred_on=lt."+end+"&order=occurred_on.desc,id.asc",s).map{j->Entry(j.getString("id"),j.getString("kind"),j.getString("description"),j.getString("category"),j.getLong("amount_cents"),j.getString("occurred_on"),j.getString("status"),if(j.isNull("payment_source_id"))null else j.getString("payment_source_id"))}
+  val entries=pages("/rest/v1/transactions?select=id,kind,description,category,amount_cents,occurred_on,status,payment_source_id,series_index,series_count,series_mode&user_id=eq."+s.userId+"&occurred_on=gte."+start+"&occurred_on=lt."+end+"&order=occurred_on.desc,id.asc",s).map{j->Entry(j.getString("id"),j.getString("kind"),j.getString("description"),j.getString("category"),j.getLong("amount_cents"),j.getString("occurred_on"),j.getString("status"),if(j.isNull("payment_source_id"))null else j.getString("payment_source_id"),if(j.isNull("series_index"))null else j.getInt("series_index"),if(j.isNull("series_count"))null else j.getInt("series_count"),if(j.isNull("series_mode"))null else j.getString("series_mode"))}
   val sources=pages("/rest/v1/payment_sources?select=id,name,kind,archived&user_id=eq."+s.userId+"&order=name.asc,id.asc",s).map{j->Source(j.getString("id"),j.getString("name"),j.getString("kind"),j.getBoolean("archived"))}
   return MonthData(entries,sources)
  }
@@ -105,5 +105,14 @@ object Api {
  suspend fun archiveSource(s:Session,source:Source){
   val r=request("/rest/v1/payment_sources?id=eq."+source.id+"&user_id=eq."+s.userId,"PATCH",valid(s),JSONObject().put("archived",!source.archived))
   require(JSONArray(r).length()==1)
+ }
+
+ suspend fun createSeries(s:Session,d:SeriesDraft){
+  require(d.description.trim().length in 1..120)
+  val n=d.count.toInt();require(n in 2..60)
+  val cents=parseCents(d.amount);require(d.mode!="installment"||cents>=n)
+  val date=java.time.LocalDate.parse(d.date);require(date.year in 1900..2100)
+  val body=JSONObject().put("p_id",d.requestId).put("p_mode",d.mode).put("p_count",n).put("p_amount_cents",cents).put("p_kind",d.kind).put("p_description",d.description.trim()).put("p_category",d.category).put("p_first_date",d.date).put("p_source_id",d.sourceId?:JSONObject.NULL)
+  request("/rest/v1/rpc/create_transaction_series","POST",valid(s),body)
  }
 }

@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
-data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?)
+data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?,val seriesIndex:Int?=null,val seriesCount:Int?=null,val seriesMode:String?=null)
 data class Source(val id:String, val name:String, val kind:String, val archived:Boolean)
 data class MonthData(val entries:List<Entry>, val sources:List<Source>)
 data class Draft(val kind:String="expense", val description:String="", val amount:String="", val category:String="Alimentação", val date:String=LocalDate.now().toString(), val status:String="settled", val sourceId:String?=null, val id:String?=null)
@@ -22,3 +22,13 @@ fun money(cents:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt
 fun monthBounds(month:YearMonth)=month.atDay(1).toString() to month.plusMonths(1).atDay(1).toString()
 fun result(entries:List<Entry>, settledOnly:Boolean=false):Long=entries.filter{!settledOnly||it.status=="settled"}.sumOf{if(it.kind=="income") it.cents else -it.cents}
 fun Entry.draft()=Draft(kind,description,BigDecimal.valueOf(cents,2).toPlainString().replace('.',','),category,date,status,sourceId,id)
+
+data class SeriesDraft(val requestId:String=java.util.UUID.randomUUID().toString(),val mode:String="installment",val kind:String="expense",val description:String="",val amount:String="",val count:String="3",val category:String="Alimentação",val date:String=LocalDate.now().toString(),val sourceId:String?=null)
+fun seriesPreview(d:SeriesDraft):String {
+ val n=d.count.toInt();require(n in 2..60)
+ val cents=parseCents(d.amount)
+ if(d.mode=="recurring")return money(cents*n)+" no período"
+ require(cents>=n)
+ val low=cents/n;val extra=cents%n
+ return if(extra==0L) "$n × "+money(low) else "$extra × "+money(low+1)+" + "+(n-extra)+" × "+money(low)
+}
