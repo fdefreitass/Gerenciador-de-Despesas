@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {csvCell,reportCsv} from './report.js';
+test('neutraliza formula e escapa aspas',()=>{assert.equal(csvCell('=1+1'),'"\'=1+1"');assert.equal(csvCell('  @a'),'"\'  @a"');assert.equal(csvCell('a"b'),'"a""b"')});
+test('CSV financeiro preserva centavos e resultado negativo',()=>{const csv=reportCsv({start:'2026-09-01',end_exclusive:'2026-10-01',months:[{month:'2026-09-01',income:100,expense:125,projected:-25,realized:0}],categories:[{category:'=1',current_cents:125,settled_cents:0,prior_cents:100}]});assert.ok(csv.includes('1,00;1,25;-0,25;0,00'));assert.ok(csv.includes('"\'=1";1,25;0,00;1,00'));});
