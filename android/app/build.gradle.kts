@@ -11,7 +11,7 @@ android {
   minSdk = 26
   targetSdk = 35
   versionCode = (System.getenv("ANDROID_VERSION_CODE") ?: "1").toInt()
-  versionName = "0.2.0-alpha"
+  versionName = "0.3.0-alpha"
   buildConfigField("String", "SUPABASE_URL", "\"https://ozehxfxavptuumggrgcg.supabase.co\"")
   buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_km1x79zd4V6xkHFR17WAcQ_oMD1ec-_\"")
  }
@@ -21,6 +21,7 @@ android {
 }
 dependencies {
  implementation("androidx.activity:activity-compose:1.10.1")
+ implementation("androidx.lifecycle:lifecycle-runtime:2.8.7")
  implementation("androidx.compose.ui:ui:1.7.8")
  implementation("androidx.compose.ui:ui-tooling-preview:1.7.8")
  implementation("androidx.compose.foundation:foundation:1.7.8")
