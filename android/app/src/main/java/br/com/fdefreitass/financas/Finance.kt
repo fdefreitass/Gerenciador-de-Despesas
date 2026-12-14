@@ -1,0 +1,24 @@
+package br.com.fdefreitass.financas
+
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+
+data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?)
+data class Source(val id:String, val name:String, val kind:String, val archived:Boolean)
+data class MonthData(val entries:List<Entry>, val sources:List<Source>)
+data class Draft(val kind:String="expense", val description:String="", val amount:String="", val category:String="Alimentação", val date:String=LocalDate.now().toString(), val status:String="settled", val sourceId:String?=null, val id:String?=null)
+val categories = mapOf("expense" to listOf("Alimentação","Moradia","Transporte","Saúde","Lazer","Educação","Compras","Outros"),"income" to listOf("Salário","Freelance","Outros"))
+fun parseCents(value:String):Long {
+ val clean=value.trim()
+ require(Regex("[0-9]{1,9}([,.][0-9]{1,2})?").matches(clean)) {"Informe um valor válido, como 50,90."}
+ val cents=BigDecimal(clean.replace(',','.')).movePointRight(2).longValueExact()
+ require(cents in 1L..99999999999L) {"Valor fora do limite."}
+ return cents
+}
+fun money(cents:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).format(BigDecimal.valueOf(cents,2))
+fun monthBounds(month:YearMonth)=month.atDay(1).toString() to month.plusMonths(1).atDay(1).toString()
+fun result(entries:List<Entry>, settledOnly:Boolean=false):Long=entries.filter{!settledOnly||it.status=="settled"}.sumOf{if(it.kind=="income") it.cents else -it.cents}
+fun Entry.draft()=Draft(kind,description,BigDecimal.valueOf(cents,2).toPlainString().replace('.',','),category,date,status,sourceId,id)
