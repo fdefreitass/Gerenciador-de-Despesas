@@ -161,4 +161,12 @@ object Api {
  suspend fun deleteGoal(s:Session,id:String){
   request("/rest/v1/savings_goals?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
  }
+
+ suspend fun report(s:Session,month:YearMonth,count:Int):FinancialReport{
+  require(count==1||count==12)
+  val start=if(count==12)month.withMonth(1) else month
+  val j=JSONObject(request("/rest/v1/rpc/financial_report","POST",valid(s),JSONObject().put("p_start",start.atDay(1).toString()).put("p_months",count)))
+  val m=j.getJSONArray("months");val g=j.getJSONArray("categories");val t=j.getJSONObject("totals")
+  return FinancialReport(java.time.LocalDate.parse(j.getString("start")),java.time.LocalDate.parse(j.getString("end_exclusive")),java.time.LocalDate.parse(j.getString("prior_start")),(0 until m.length()).map{i->val x=m.getJSONObject(i);ProjectionMonth(java.time.LocalDate.parse(x.getString("month")),x.getLong("income"),x.getLong("expense"),x.getLong("realized"),x.getLong("projected"),x.getLong("cumulative"),x.getInt("entries"))},(0 until g.length()).map{i->val x=g.getJSONObject(i);ReportCategory(x.getString("category"),x.getLong("current_cents"),x.getLong("settled_cents"),x.getLong("prior_cents"))},t.getLong("income"),t.getLong("expense"),t.getLong("settled_income"),t.getLong("settled_expense"),t.getLong("entries"))
+ }
 }
