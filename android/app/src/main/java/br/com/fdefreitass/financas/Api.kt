@@ -173,9 +173,9 @@ object Api {
   if(due!=null)java.time.LocalDate.parse(due)
   request("/rest/v1/savings_goals?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("name",name.trim()).put("target_cents",target).put("due_date",due?:JSONObject.NULL),prefer="resolution=ignore-duplicates,return=minimal")
  }
- suspend fun contribute(s:Session,id:String,goal:String,amount:Long,date:String){
+ suspend fun contribute(s:Session,id:String,goal:String,amount:Long,date:String,note:String=""){
   require(amount in 1L..99999999999L)
-  request("/rest/v1/goal_contributions?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("goal_id",goal).put("amount_cents",amount).put("occurred_on",date),prefer="resolution=ignore-duplicates,return=minimal")
+  request("/rest/v1/goal_contributions?on_conflict=id","POST",valid(s),JSONObject().put("id",id).put("user_id",s.userId).put("goal_id",goal).put("amount_cents",amount).put("occurred_on",date).put("note",note.trim()),prefer="resolution=ignore-duplicates,return=minimal")
  }
  suspend fun deleteGoal(s:Session,id:String){
   request("/rest/v1/savings_goals?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
@@ -247,6 +247,23 @@ object Api {
  }
  suspend fun archiveWealthItem(s:Session,id:String,archived:Boolean){
   require(JSONArray(request("/rest/v1/wealth_items?id=eq."+id+"&user_id=eq."+s.userId,"PATCH",valid(s),JSONObject().put("archived",archived))).length()==1)
+ }
+
+ suspend fun goalHistory(s:Session,id:String,offset:Int):JSONObject=JSONObject(request("/rest/v1/rpc/goal_history_v126","POST",valid(s),JSONObject().put("p_goal",id).put("p_offset",offset)))
+ suspend fun editGoal(s:Session,id:String,name:String,target:Long,due:String?){
+  require(name.trim().length in 1..80&&target in 1L..99999999999L)
+  if(due!=null)java.time.LocalDate.parse(due)
+  val body=JSONObject().put("name",name.trim()).put("target_cents",target).put("due_date",due?:JSONObject.NULL)
+  require(JSONArray(request("/rest/v1/savings_goals?id=eq."+id+"&user_id=eq."+s.userId,"PATCH",valid(s),body)).length()==1)
+ }
+ suspend fun editContribution(s:Session,id:String,goal:String,amount:Long,date:String,note:String){
+  require(amount in 1L..99999999999L&&note.trim().length<=160)
+  require(java.time.LocalDate.parse(date)<=java.time.LocalDate.now())
+  val body=JSONObject().put("amount_cents",amount).put("occurred_on",date).put("note",note.trim())
+  require(JSONArray(request("/rest/v1/goal_contributions?id=eq."+id+"&goal_id=eq."+goal+"&user_id=eq."+s.userId,"PATCH",valid(s),body)).length()==1)
+ }
+ suspend fun deleteContribution(s:Session,id:String,goal:String){
+  require(JSONArray(request("/rest/v1/goal_contributions?id=eq."+id+"&goal_id=eq."+goal+"&user_id=eq."+s.userId,"DELETE",valid(s))).length()==1)
  }
 
 }
