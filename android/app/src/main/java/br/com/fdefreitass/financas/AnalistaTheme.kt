@@ -67,6 +67,7 @@ labelSmall=base.labelSmall.copy(fontFamily=geist)
     "income"->{line(18f,6f,6f,18f);path(6f to 8f,6f to 18f,16f to 18f)}
     "expense"->{line(6f,18f,18f,6f);path(8f to 6f,18f to 6f,18f to 16f)}
     "eye"->{val p=Path().apply{moveTo(2f,12f);quadraticBezierTo(12f,-1f,22f,12f);quadraticBezierTo(12f,25f,2f,12f)};drawPath(p,color,style=Stroke(1.7f));drawCircle(color,3f,Offset(12f,12f),style=Stroke(1.7f))}
+    "settings"->{drawCircle(color,5f,Offset(12f,12f),style=Stroke(1.7f));line(12f,2f,12f,5f);line(12f,19f,12f,22f);line(2f,12f,5f,12f);line(19f,12f,22f,12f);line(5f,5f,7f,7f);line(17f,17f,19f,19f);line(19f,5f,17f,7f);line(7f,17f,5f,19f)}
     "sun"->{drawCircle(color,4f,Offset(12f,12f),style=Stroke(1.7f));line(12f,2f,12f,5f);line(12f,19f,12f,22f);line(2f,12f,5f,12f);line(19f,12f,22f,12f);line(5f,5f,7f,7f);line(17f,17f,19f,19f);line(19f,5f,17f,7f);line(7f,17f,5f,19f)}
     "logout"->{path(10f to 4f,4f to 4f,4f to 20f,10f to 20f);line(8f,12f,21f,12f);path(17f to 8f,21f to 12f,17f to 16f)}
     "refresh"->{drawArc(color,35f,300f,false,topLeft=Offset(4f,4f),size=Size(16f,16f),style=Stroke(1.7f,cap=StrokeCap.Round));path(20f to 3f,20f to 10f,13f to 10f)}
