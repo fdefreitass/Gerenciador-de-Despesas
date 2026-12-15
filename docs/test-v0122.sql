@@ -1,0 +1,40 @@
+-- Run against a migrated test database with at least one test user. All fixture changes rolled back.
+begin;
+do $$ declare u uuid; c uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); t2 uuid:=gen_random_uuid(); pid uuid:=gen_random_uuid(); pid2 uuid:=gen_random_uuid(); begin
+ select id into u from auth.users limit 1; if u is null then raise exception 'No test user'; end if;
+ insert into public.payment_sources(id,user_id,name,kind) values(c,u,'[TESTE V122] cartão','credit_card'),(a,u,'[TESTE V122] conta','bank');
+ insert into public.account_openings(user_id,source_id,opening_date,opening_cents) values(u,a,date '2026-01-01',100000);
+ insert into public.transactions(id,user_id,kind,description,category,amount_cents,occurred_on,payment_source_id,status) values(t,u,'expense','[TESTE V122] compra A','Outros',25000,date '2026-02-10',c,'planned'),(t2,u,'expense','[TESTE V122] compra B','Outros',10000,date '2026-02-11',c,'planned');
+ perform set_config('request.jwt.claim.sub',u::text,true);perform set_config('test.card',c::text,true);perform set_config('test.account',a::text,true);perform set_config('test.tx',t::text,true);perform set_config('test.tx2',t2::text,true);perform set_config('test.payment',pid::text,true);perform set_config('test.payment2',pid2::text,true);
+end $$;
+set local role authenticated;
+do $$ declare c uuid:=current_setting('test.card')::uuid;a uuid:=current_setting('test.account')::uuid;t uuid:=current_setting('test.tx')::uuid;t2 uuid:=current_setting('test.tx2')::uuid;pid uuid:=current_setting('test.payment')::uuid;pid2 uuid:=current_setting('test.payment2')::uuid;b bigint; pending bigint; begin
+ begin perform public.pay_card_invoice_v122(pid,c,a,date '2026-02-01',date '2026-02-12',35000,35001);raise exception 'Expected overpayment rejection';exception when sqlstate '22023' then null;end;
+ if public.pay_card_invoice_v122(pid,c,a,date '2026-02-01',date '2026-02-12',35000,15000)<>15000 then raise exception 'wrong amount';end if;
+ if public.pay_card_invoice_v122(pid,c,a,date '2026-02-01',date '2026-02-12',35000,15000)<>15000 then raise exception 'retry failed';end if;
+ select (x->>'month_pending')::bigint into pending from jsonb_array_elements(public.card_invoice_overview(date '2026-02-01')) x where x->>'id'=c::text;
+ if pending<>20000 then raise exception 'pending wrong %',pending;end if;
+ select (x->>'balance')::bigint into b from jsonb_array_elements(public.account_position(date '2026-02-12')->'accounts') x where x->>'id'=a::text;
+ if b<>85000 then raise exception 'wrong balance %',b;end if;
+ if (select status from public.transactions where id=t)<>'planned' then raise exception 'premature settlement';end if;
+ begin update public.transactions set amount_cents=1 where id=t;raise exception 'Expected guard';exception when sqlstate '22023' then null;end;
+ if public.pay_card_invoice_v12(pid2,c,a,date '2026-02-01',date '2026-02-12',20000)<>20000 then raise exception 'full remainder failed';end if;
+ if (select count(*) from public.transactions where id in(t,t2) and status='settled')<>2 then raise exception 'not settled';end if;
+ perform public.void_card_payment_v122(pid);
+ perform public.void_card_payment_v122(pid);
+ if (select status from public.transactions where id=t)<>'planned' then raise exception 'not reopened';end if;
+ if (select status from public.transactions where id=t2)<>'settled' then raise exception 'other purchase incorrectly reopened';end if;
+ select (x->>'month_pending')::bigint into pending from jsonb_array_elements(public.card_invoice_overview(date '2026-02-01')) x where x->>'id'=c::text;
+ if pending<>15000 then raise exception 'void pending wrong %',pending;end if;
+ select (x->>'balance')::bigint into b from jsonb_array_elements(public.account_position(date '2026-02-12')->'accounts') x where x->>'id'=a::text;
+ if b<>80000 then raise exception 'void wrong balance %',b;end if;
+ perform public.void_card_payment_v122(pid2);
+ select (x->>'balance')::bigint into b from jsonb_array_elements(public.account_position(date '2026-02-12')->'accounts') x where x->>'id'=a::text;
+ if b<>100000 then raise exception 'second void wrong balance %',b;end if;
+ if (select count(*) from public.transactions where id in(t,t2) and status='planned' and invoice_payment_id is null)<>2 then raise exception 'not unlocked';end if;
+ perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+ if exists(select 1 from public.card_payments where id=pid) or exists(select 1 from public.card_payment_allocations where payment_id=pid) then raise exception 'RLS failed';end if;
+ begin perform public.void_card_payment_v122(pid);raise exception 'Expected owner rejection';exception when sqlstate '42501' then null;end;
+end $$;
+reset role;
+rollback;
