@@ -78,7 +78,7 @@ object Api {
  }
  suspend fun load(s:Session,month:YearMonth):MonthData {
   val (start,end)=monthBounds(month)
-  val entries=pages("/rest/v1/transactions?select=id,kind,description,category,amount_cents,occurred_on,status,payment_source_id,series_index,series_count,series_mode,purchase_on&user_id=eq."+s.userId+"&occurred_on=gte."+start+"&occurred_on=lt."+end+"&order=occurred_on.desc,id.asc",s).map{j->Entry(j.getString("id"),j.getString("kind"),j.getString("description"),j.getString("category"),j.getLong("amount_cents"),j.getString("occurred_on"),j.getString("status"),if(j.isNull("payment_source_id"))null else j.getString("payment_source_id"),if(j.isNull("series_index"))null else j.getInt("series_index"),if(j.isNull("series_count"))null else j.getInt("series_count"),if(j.isNull("series_mode"))null else j.getString("series_mode"),if(j.isNull("purchase_on"))null else j.getString("purchase_on"))}
+  val entries=pages("/rest/v1/transactions?select=id,kind,description,category,amount_cents,occurred_on,status,payment_source_id,series_index,series_count,series_mode,purchase_on,subcategory&user_id=eq."+s.userId+"&occurred_on=gte."+start+"&occurred_on=lt."+end+"&order=occurred_on.desc,id.asc",s).map{j->Entry(j.getString("id"),j.getString("kind"),j.getString("description"),j.getString("category"),j.getLong("amount_cents"),j.getString("occurred_on"),j.getString("status"),if(j.isNull("payment_source_id"))null else j.getString("payment_source_id"),if(j.isNull("series_index"))null else j.getInt("series_index"),if(j.isNull("series_count"))null else j.getInt("series_count"),if(j.isNull("series_mode"))null else j.getString("series_mode"),if(j.isNull("purchase_on"))null else j.getString("purchase_on"),if(j.isNull("subcategory"))null else j.getString("subcategory"))}
   val sources=pages("/rest/v1/payment_sources?select=id,name,kind,archived,closing_day,due_day&user_id=eq."+s.userId+"&order=name.asc,id.asc",s).map{j->Source(j.getString("id"),j.getString("name"),j.getString("kind"),j.getBoolean("archived"),if(j.isNull("closing_day"))null else j.getInt("closing_day"),if(j.isNull("due_day"))null else j.getInt("due_day"))}
   val json=JSONArray(request("/rest/v1/rpc/card_invoice_overview","POST",valid(s),JSONObject().put("p_month",start)))
   val cards=(0 until json.length()).map{i->val j=json.getJSONObject(i);CardInvoice(j.getString("id"),j.getString("name"),j.getBoolean("archived"),if(j.isNull("credit_limit_cents"))null else j.getLong("credit_limit_cents"),if(j.isNull("closing_day"))null else j.getInt("closing_day"),if(j.isNull("due_day"))null else j.getInt("due_day"),j.getLong("month_total"),j.getLong("month_pending"),j.getLong("month_settled"),j.getLong("total_planned"))}
@@ -88,7 +88,7 @@ object Api {
   require(d.description.trim().isNotEmpty()) {"Informe a descrição."}
   require(d.description.trim().length<=120)
   java.time.LocalDate.parse(d.date)
-  val body=JSONObject().put("kind",d.kind).put("description",d.description.trim()).put("category",d.category).put("amount_cents",parseCents(d.amount)).put("occurred_on",d.date).put("status",d.status).put("payment_source_id",d.sourceId?:JSONObject.NULL)
+  val body=JSONObject().put("kind",d.kind).put("description",d.description.trim()).put("category",d.category).put("subcategory",d.subcategory?:JSONObject.NULL).put("amount_cents",parseCents(d.amount)).put("occurred_on",d.date).put("status",d.status).put("payment_source_id",d.sourceId?:JSONObject.NULL)
   if(d.id==null) request("/rest/v1/transactions","POST",valid(s),body.put("user_id",s.userId))
   else {
    val r=request("/rest/v1/transactions?id=eq."+d.id+"&user_id=eq."+s.userId,"PATCH",valid(s),body)
@@ -115,15 +115,15 @@ object Api {
   val n=d.count.toInt();require(n in 2..60)
   val cents=parseCents(d.amount);require(d.mode!="installment"||cents>=n)
   val date=java.time.LocalDate.parse(d.date);require(date.year in 1900..2100)
-  val body=JSONObject().put("p_id",d.requestId).put("p_mode",d.mode).put("p_count",n).put("p_amount_cents",cents).put("p_kind",d.kind).put("p_description",d.description.trim()).put("p_category",d.category).put("p_first_date",d.date).put("p_source_id",d.sourceId?:JSONObject.NULL)
-  request("/rest/v1/rpc/create_transaction_series","POST",valid(s),body)
+  val body=JSONObject().put("p_id",d.requestId).put("p_mode",d.mode).put("p_count",n).put("p_amount_cents",cents).put("p_kind",d.kind).put("p_description",d.description.trim()).put("p_category",d.category).put("p_subcategory",d.subcategory?:JSONObject.NULL).put("p_first_date",d.date).put("p_source_id",d.sourceId?:JSONObject.NULL)
+  request("/rest/v1/rpc/create_transaction_series_v124","POST",valid(s),body)
  }
 
- suspend fun createCardPurchase(s:Session,id:String,card:Source,purchase:String,count:Int,total:Long,description:String,category:String):String{
+ suspend fun createCardPurchase(s:Session,id:String,card:Source,purchase:String,count:Int,total:Long,description:String,category:String,subcategory:String?):String{
   val first=cyclePreview(card,purchase)?:error("Confira o ciclo do cartão.")
   require(count in 1..60&&cyclePreview(card,purchase,count-1)!=null&&total>=count)
-  val body=JSONObject().put("p_id",id).put("p_card",card.id).put("p_purchase",purchase).put("p_count",count).put("p_total",total).put("p_description",description.trim()).put("p_category",category).put("p_first",first.toString()).put("p_day",card.due!!)
-  request("/rest/v1/rpc/create_card_purchase_v123","POST",valid(s),body)
+  val body=JSONObject().put("p_id",id).put("p_card",card.id).put("p_purchase",purchase).put("p_count",count).put("p_total",total).put("p_description",description.trim()).put("p_category",category).put("p_subcategory",subcategory?:JSONObject.NULL).put("p_first",first.toString()).put("p_day",card.due!!)
+  request("/rest/v1/rpc/create_card_purchase_v124","POST",valid(s),body)
   return first.toString()
  }
  suspend fun configureCard(s:Session,id:String,limit:Long,closing:Int,due:Int){
@@ -219,4 +219,22 @@ object Api {
   val r=request("/rest/v1/account_transfers?id=eq."+id+"&user_id=eq."+s.userId,"DELETE",valid(s))
   require(JSONArray(r).length()==1)
  }
+ suspend fun categoryCatalog(s:Session):CategoryCatalog{
+  val a=pages("/rest/v1/custom_categories?select=kind,name,archived&user_id=eq."+s.userId+"&order=kind.asc,name.asc",s).map{CustomCategory(it.getString("kind"),it.getString("name"),it.getBoolean("archived"))}
+  val b=pages("/rest/v1/custom_subcategories?select=kind,category,name,archived&user_id=eq."+s.userId+"&order=kind.asc,category.asc,name.asc",s).map{CustomSubcategory(it.getString("kind"),it.getString("category"),it.getString("name"),it.getBoolean("archived"))}
+  return CategoryCatalog(a,b)
+ }
+ suspend fun addCategory(s:Session,kind:String,name:String,parent:String?=null){
+  val body=JSONObject().put("user_id",s.userId).put("kind",kind).put("name",name.trim())
+  if(parent!=null)body.put("category",parent)
+  request("/rest/v1/"+(if(parent==null)"custom_categories" else "custom_subcategories"),"POST",valid(s),body)
+ }
+ suspend fun archiveCategory(s:Session,kind:String,name:String,archived:Boolean,parent:String?=null){
+  fun enc(v:String)=java.net.URLEncoder.encode(v,Charsets.UTF_8.name()).replace("+","%20")
+  val table=if(parent==null)"custom_categories" else "custom_subcategories"
+  val path="/rest/v1/"+table+"?user_id=eq."+s.userId+"&kind=eq."+enc(kind)+"&name=eq."+enc(name)+(parent?.let{"&category=eq."+enc(it)}?:"")
+  val result=request(path,"PATCH",valid(s),JSONObject().put("archived",archived))
+  require(JSONArray(result).length()==1)
+ }
+
 }
