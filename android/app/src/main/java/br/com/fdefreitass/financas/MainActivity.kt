@@ -237,6 +237,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    }
    3->{
     PlanningPanel(s,month,revision,catalog)
+    WealthPanel(s,revision)
     CategoryManager(s,catalog,catalogError){catalogRevision++}
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
@@ -266,7 +267,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  series?.let{d->SeriesDialog(d,sources,catalog,saving,seriesPending,seriesError,{series=it},{series=null;seriesPending=false},{
   scope.launch{
    saving=true;seriesPending=true;seriesError=""
-   try{val card=sources.find{it.id==d.sourceId};val date=if(d.mode=="installment"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,d.count.toInt(),parseCents(d.amount),d.description,d.category)else{Api.createSeries(s,d);d.date};series=null;seriesPending=false;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}
+   try{val card=sources.find{it.id==d.sourceId};val date=if(d.mode=="installment"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,d.count.toInt(),parseCents(d.amount),d.description,d.category,d.subcategory)else{Api.createSeries(s,d);d.date};series=null;seriesPending=false;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}
    catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else seriesError="Não foi possível confirmar. Tente novamente com os mesmos dados, ou confira o extrato antes de fechar."}
    finally{saving=false}
   }
