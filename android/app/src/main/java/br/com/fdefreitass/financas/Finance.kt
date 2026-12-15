@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
-data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?,val seriesIndex:Int?=null,val seriesCount:Int?=null,val seriesMode:String?=null)
+data class Entry(val id:String, val kind:String, val description:String, val category:String, val cents:Long, val date:String, val status:String, val sourceId:String?,val seriesIndex:Int?=null,val seriesCount:Int?=null,val seriesMode:String?=null,val purchaseOn:String?=null)
 data class Source(val id:String, val name:String, val kind:String, val archived:Boolean,val closing:Int?=null,val due:Int?=null)
 data class CardInvoice(val id:String,val name:String,val archived:Boolean,val limit:Long?,val closing:Int?,val due:Int?,val total:Long,val pending:Long,val settled:Long,val planned:Long)
 data class MonthData(val entries:List<Entry>, val sources:List<Source>,val cards:List<CardInvoice> = emptyList())
