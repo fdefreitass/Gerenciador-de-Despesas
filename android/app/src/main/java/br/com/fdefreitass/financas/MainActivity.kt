@@ -311,7 +311,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    Text(r.category+(r.subcategory?.let{" / "+it}?:"")+" · "+(r.purchaseOn?.let{"Compra "+it.split("-").reversed().joinToString("/")+" · Venc. "}?:"")+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
    if(r.seriesIndex!=null)Text((if(r.seriesMode=="installment")"Parcela " else "Recorrência ")+r.seriesIndex+"/"+r.seriesCount,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
    sources.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
-   Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned")TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
+   Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned"&&r.purchaseOn==null)TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
   }
  }
 }
@@ -323,14 +323,15 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  val due=if(automatic)cyclePreview(card,d.date) else null
  AlertDialog(onDismissRequest={if(!busy)close()},title={Text(if(d.id==null)"Novo lançamento" else "Editar lançamento")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
-   Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy){change(d.copy(kind=it,category=categories.getValue(it).first(),subcategory=null))}
+   Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy&&d.purchaseOn==null){change(d.copy(kind=it,category=categories.getValue(it).first(),subcategory=null))}
    OutlinedTextField(d.description,{change(d.copy(description=it.take(120)))},label={Text("Descrição")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
    OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text("Valor (R$)")},textStyle=MaterialTheme.typography.headlineMedium,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),enabled=!busy)
    Choice("Categoria",d.category,categoryNames(d.kind,catalog,d.category).map{it to it},!busy){change(d.copy(category=it,subcategory=null))}
    Choice("Subcategoria (opcional)",d.subcategory?:"",listOf("" to "Sem subcategoria")+subNames(d.kind,d.category,catalog,d.subcategory).map{it to it},!busy){change(d.copy(subcategory=it.ifBlank{null}))}
-   Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived||it.id==d.sourceId}.map{it.id to it.name},!busy){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
+   Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived||it.id==d.sourceId}.map{it.id to it.name},!busy&&d.purchaseOn==null){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
    if(eligible)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(d.autoCycle,{change(d.copy(autoCycle=it))},enabled=!busy);Text("Calcular vencimento pelo cartão")}
-   if(!automatic)Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
+   if(!automatic&&d.purchaseOn==null)Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
+   if(d.purchaseOn!=null)Text("Compra de ciclo automático: situação e cartão são preservados. Registre pagamentos na fatura.",style=MaterialTheme.typography.bodySmall)
    if(automatic)Text(if(due==null)"Confira a data da compra." else "Fatura: "+due.toString()+" · Prevista até a quitação.",style=MaterialTheme.typography.bodySmall)
    OutlinedTextField(d.date,{change(d.copy(date=it))},label={Text(if(automatic)"Data da compra (AAAA-MM-DD)" else "Data do lançamento (AAAA-MM-DD)")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
    if(invalid.isNotBlank()||error.isNotBlank())Text(invalid.ifBlank{error},color=MaterialTheme.colorScheme.error)
