@@ -130,6 +130,15 @@ object Api {
   request("/rest/v1/rpc/settle_card_invoice","POST",valid(s),JSONObject().put("p_card",id).put("p_month",month.atDay(1).toString()).put("p_expected",expected))
  }
 
+ suspend fun payLinkedInvoice(s:Session,id:String,card:String,account:String,month:YearMonth,date:String,expected:Long){
+  require(expected>0)
+  request("/rest/v1/rpc/pay_card_invoice_v12","POST",valid(s),JSONObject().put("p_id",id).put("p_card",card).put("p_account",account).put("p_month",month.atDay(1).toString()).put("p_paid_on",date).put("p_expected",expected))
+ }
+ suspend fun linkedPayments(s:Session,date:String):List<LinkedPayment>{
+  val j=JSONObject(request("/rest/v1/rpc/account_position","POST",valid(s),JSONObject().put("p_as_of",date)))
+  val a=j.optJSONArray("card_payments")?:JSONArray()
+  return (0 until a.length()).map{i->val x=a.getJSONObject(i);LinkedPayment(x.getString("id"),x.getString("account_name"),x.getString("card_name"),x.getLong("amount_cents"),x.getString("paid_on"),x.getString("invoice_month"))}
+ }
  suspend fun projection(s:Session,month:YearMonth,count:Int):List<ProjectionMonth>{
   require(count in 1..12)
   val response=JSONArray(request("/rest/v1/rpc/monthly_financial_projection","POST",valid(s),JSONObject().put("p_start",month.atDay(1).toString()).put("p_months",count)))

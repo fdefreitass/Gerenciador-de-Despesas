@@ -201,6 +201,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    }
    2->{
     AccountPositionPanel(s,revision)
+    LinkedPaymentHistory(s,revision)
     Text("Cadastre apenas nomes dos meios de pagamento, sem senhas ou números de cartão.")
     Button(onClick={sourceName="";sourceKind="bank";newSource=true},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar conta ou cartão")}
     if(available&&sources.isEmpty())Text("Você ainda não cadastrou meios de pagamento.")
@@ -213,7 +214,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
      }
     }
     Text("Faturas e limites",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos.",style=MaterialTheme.typography.bodySmall)
+    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos. Novas quitações vinculadas debitam a conta escolhida.",style=MaterialTheme.typography.bodySmall)
     if(available&&data?.cards.orEmpty().isEmpty())Text("Cadastre um cartão para consultar suas faturas.")
     if(available)data?.cards.orEmpty().forEach{card->
      Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
@@ -280,9 +281,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    else scope.launch{saving=true;cardError="";try{Api.configureCard(s,card.id,limit,closing,due);cardSettings=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else cardError="Não foi possível salvar."}finally{saving=false}}
   }){Text("Salvar")}},dismissButton={TextButton(enabled=!saving,onClick={cardSettings=null}){Text("Cancelar")}})
  }
- payCard?.let{card->
-  AlertDialog(onDismissRequest={if(!saving)payCard=null},title={Text("Confirmar pagamento já realizado?")},text={Column{Text("Registra "+money(card.pending)+" como realizado em "+month.toString()+". Não movimenta dinheiro nem cria outra despesa.");if(cardError.isNotBlank())Text(cardError,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!saving&&cardError.isBlank(),onClick={scope.launch{saving=true;try{Api.settleCard(s,card.id,month,card.pending);payCard=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else cardError="Não foi possível confirmar. Feche e atualize os dados antes de tentar novamente."}finally{saving=false}}}){Text("Confirmar")}},dismissButton={TextButton(enabled=!saving,onClick={payCard=null;revision++}){Text("Fechar")}})
- }
+ payCard?.let{card->LinkedInvoiceDialog(s,card,month,{payCard=null;revision++},{payCard=null;revision++})}
  if(newSource)AlertDialog(onDismissRequest={if(!saving)newSource=false},title={Text("Novo meio de pagamento")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
   OutlinedTextField(sourceName,{sourceName=it.take(60)},label={Text("Nome")},enabled=!saving,modifier=Modifier.fillMaxWidth())
   Choice("Tipo",sourceKind,sourceTypes,!saving){sourceKind=it}
@@ -519,7 +518,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  val accounts=a?.accounts.orEmpty()
  val active=accounts.filter{!it.archived&&it.openingDate!=null}
  Text("Saldos e transferências",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
- Text("Saldo inicial + lançamentos realizados vinculados à conta + transferências. Não é saldo bancário consultado. Pagamentos de cartão não debitam automaticamente uma conta.",style=MaterialTheme.typography.bodySmall)
+ Text("Saldo inicial + lançamentos realizados vinculados à conta + transferências. Não é saldo bancário consultado. Novos pagamentos vinculados debitam a conta na data informada. Quitações anteriores sem vínculo não são recalculadas.",style=MaterialTheme.typography.bodySmall)
  OutlinedTextField(dateDraft,{dateDraft=it},label={Text("Posição em (AAAA-MM-DD)")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
  TextButton(enabled=!busy,onClick={val d=runCatching{java.time.LocalDate.parse(dateDraft)}.getOrNull();if(d==null||d>java.time.LocalDate.now()){error="Informe uma data válida até hoje."}else{date=d.toString();reload++;error=""}}){Text("Consultar saldo")}
  if(failed){Text("Falha ao consultar os saldos.");TextButton(onClick={reload++}){Text("Tentar novamente")}}
