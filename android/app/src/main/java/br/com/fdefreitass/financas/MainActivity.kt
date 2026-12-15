@@ -236,7 +236,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
-    PlanningPanel(s,month,revision,catalog)
+    PlanningPanel(s,month,revision,catalog){revision++}
     WealthPanel(s,revision)
     CategoryManager(s,catalog,catalogError){catalogRevision++}
     ProjectionPanel(s,month,revision)
@@ -413,7 +413,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
 }
 
-@Composable private fun PlanningPanel(s:Session,month:YearMonth,revision:Int,catalog:CategoryCatalog){
+@Composable private fun PlanningPanel(s:Session,month:YearMonth,revision:Int,catalog:CategoryCatalog,onChanged:()->Unit){
  val scope=rememberCoroutineScope()
  var reload by remember{mutableIntStateOf(0)}
  var data by remember(month,revision,reload){mutableStateOf<Planning?>(null)}
@@ -427,6 +427,10 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var due by remember{mutableStateOf("")}
  var createId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
  var createPending by remember{mutableStateOf(false)}
+ var editGoal by remember{mutableStateOf<SavingsGoal?>(null)}
+ var historyGoal by remember{mutableStateOf<SavingsGoal?>(null)}
+ var editContribution by remember{mutableStateOf<org.json.JSONObject?>(null)}
+ var contributionNote by remember{mutableStateOf("")}
  var goal by remember{mutableStateOf<SavingsGoal?>(null)}
  var contribution by remember{mutableStateOf("")}
  var contributionId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
@@ -441,7 +445,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   if(busy)return
   scope.launch{
    busy=true;error=""
-   try{block();reload++}catch(e:CancellationException){throw e}catch(_:Exception){error="Não foi possível confirmar. Confira os dados ou tente novamente."}finally{busy=false}
+   try{block();reload++;onChanged()}catch(e:CancellationException){throw e}catch(_:Exception){error="Não foi possível confirmar. Confira os dados ou tente novamente."}finally{busy=false}
   }
  }
  Text("Orçamentos e metas",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
@@ -469,14 +473,15 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-   Text("Nova meta financeira",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+   Text(if(editGoal==null)"Nova meta financeira" else "Editar meta financeira",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
    OutlinedTextField(goalName,{goalName=it.take(80)},label={Text("Nome da meta")},enabled=!busy&&!createPending,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(target,{target=it},label={Text("Objetivo (R$)")},enabled=!busy&&!createPending,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
    OutlinedTextField(due,{due=it},label={Text("Prazo opcional (AAAA-MM-DD)")},enabled=!busy&&!createPending,modifier=Modifier.fillMaxWidth())
    Button(enabled=!busy&&goalName.isNotBlank()&&target.isNotBlank(),onClick={act{
     val cents=parseCents(target);val date=due.takeIf{it.isNotBlank()};if(date!=null)java.time.LocalDate.parse(date)
-    createPending=true;Api.createGoal(s,createId,goalName,cents,date);goalName="";target="";due="";createId=java.util.UUID.randomUUID().toString();createPending=false
-   }},modifier=Modifier.fillMaxWidth()){Text(if(createPending)"Tentar novamente" else "Criar meta")}
+    createPending=true;val editing=editGoal;if(editing==null)Api.createGoal(s,createId,goalName,cents,date) else Api.editGoal(s,editing.id,goalName,cents,date);editGoal=null;goalName="";target="";due="";createId=java.util.UUID.randomUUID().toString();createPending=false
+   }},modifier=Modifier.fillMaxWidth()){Text(if(createPending)"Tentar novamente" else if(editGoal!=null)"Salvar meta" else "Criar meta")}
+   if(editGoal!=null)TextButton(enabled=!busy&&!createPending,onClick={editGoal=null;goalName="";target="";due=""}){Text("Cancelar edição")}
   }
  }
  data?.goals.orEmpty().forEach{g->
@@ -488,7 +493,9 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Text(money(g.saved)+" de "+money(g.target))
     Text(if(g.saved>=g.target)"Meta atingida" else "Faltam "+money(g.target-g.saved))
     g.due?.let{Text("Prazo: "+it.split("-").reversed().joinToString("/"))}
-    Button(enabled=!busy,onClick={contribution="";contributionPending=false;contributionId=java.util.UUID.randomUUID().toString();contributionDate=java.time.LocalDate.now().toString();goal=g;error=""},modifier=Modifier.fillMaxWidth()){Text("Registrar contribuição")}
+    Button(enabled=!busy,onClick={contribution="";contributionNote="";editContribution=null;contributionPending=false;contributionId=java.util.UUID.randomUUID().toString();contributionDate=java.time.LocalDate.now().toString();goal=g;error=""},modifier=Modifier.fillMaxWidth()){Text("Registrar contribuição")}
+    TextButton(enabled=!busy,onClick={historyGoal=g}){Text("Ver histórico")}
+    TextButton(enabled=!busy&&!createPending,onClick={editGoal=g;goalName=g.name;target=java.math.BigDecimal.valueOf(g.target,2).toPlainString().replace('.',',');due=g.due?:""}){Text("Editar meta")}
     TextButton(enabled=!busy,onClick={deleteGoal=g}){Text("Excluir meta")}
    }
   }
@@ -496,12 +503,15 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  if(data==null&&!loadError)LinearProgressIndicator(Modifier.fillMaxWidth())
  if(loadError){Text("Falha ao consultar planejamento.");TextButton(enabled=!busy,onClick={reload++}){Text("Tentar novamente")}}
  if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
- goal?.let{g->AlertDialog(onDismissRequest={if(!busy&&!contributionPending)goal=null},title={Text("Contribuição: "+g.name)},text={Column{
+ goal?.let{g->AlertDialog(onDismissRequest={if(!busy&&!contributionPending)goal=null},title={Text((if(editContribution==null)"Contribuição: " else "Corrigir contribuição: ")+g.name)},text={Column{
   Text("Registre um valor já reservado. Não movimenta dinheiro nem altera despesas.")
   OutlinedTextField(contribution,{contribution=it},label={Text("Valor (R$)")},enabled=!busy&&!contributionPending,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(contributionDate,{contributionDate=it},label={Text("Data (AAAA-MM-DD)")},enabled=!busy&&!contributionPending,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(contributionNote,{contributionNote=it.take(160)},label={Text("Observação opcional")},enabled=!busy&&!contributionPending,modifier=Modifier.fillMaxWidth())
   if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
- }},confirmButton={TextButton(enabled=!busy&&contribution.isNotBlank(),onClick={act{val cents=parseCents(contribution);contributionPending=true;Api.contribute(s,contributionId,g.id,cents,contributionDate);goal=null;contributionPending=false}}){Text(if(contributionPending)"Tentar novamente" else "Registrar")}},dismissButton={TextButton(enabled=!busy&&!contributionPending,onClick={goal=null}){Text("Cancelar")}})}
- deleteGoal?.let{g->AlertDialog(onDismissRequest={if(!busy)deleteGoal=null},title={Text("Excluir meta?")},text={Text("Exclui a meta e suas contribuições, sem alterar o extrato.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteGoal(s,g.id);deleteGoal=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteGoal=null}){Text("Cancelar")}})}
+ }},confirmButton={TextButton(enabled=!busy&&contribution.isNotBlank(),onClick={act{val cents=parseCents(contribution);require(java.time.LocalDate.parse(contributionDate)<=java.time.LocalDate.now());contributionPending=true;val row=editContribution;if(row==null)Api.contribute(s,contributionId,g.id,cents,contributionDate,contributionNote) else Api.editContribution(s,row.getString("id"),g.id,cents,contributionDate,contributionNote);goal=null;editContribution=null;contributionPending=false}}){Text(if(contributionPending)"Tentar novamente" else "Registrar")}},dismissButton={TextButton(enabled=!busy&&!contributionPending,onClick={goal=null}){Text("Cancelar")}})}
+ historyGoal?.let{g->GoalHistoryDialog(s,g,revision+reload,{historyGoal=null},{row->historyGoal=null;goal=g;editContribution=row;contributionPending=false;contribution=java.math.BigDecimal.valueOf(row.getLong("amount_cents"),2).toPlainString().replace('.',',');contributionDate=row.getString("occurred_on");contributionNote=row.getString("note");error=""},{reload++;onChanged()})}
+ deleteGoal?.let{g->AlertDialog(onDismissRequest={if(!busy)deleteGoal=null},title={Text("Excluir meta?")},text={Text("Exclui a meta e suas contribuições, sem alterar o extrato.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteGoal(s,g.id);deleteGoal=null;if(historyGoal?.id==g.id)historyGoal=null;if(editGoal?.id==g.id){editGoal=null;goalName="";target="";due=""}}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteGoal=null}){Text("Cancelar")}})}
  deleteBudget?.let{b->AlertDialog(onDismissRequest={if(!busy)deleteBudget=null},title={Text("Excluir orçamento?")},text={Text("Exclui o limite da categoria sem alterar despesas.")},confirmButton={TextButton(enabled=!busy,onClick={act{Api.deleteBudget(s,month,b.category);deleteBudget=null}}){Text("Excluir")}},dismissButton={TextButton(enabled=!busy,onClick={deleteBudget=null}){Text("Cancelar")}})}
 }
 
