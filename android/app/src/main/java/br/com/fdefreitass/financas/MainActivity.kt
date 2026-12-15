@@ -518,7 +518,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  val accounts=a?.accounts.orEmpty()
  val active=accounts.filter{!it.archived&&it.openingDate!=null}
  Text("Saldos e transferências",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
- Text("Saldo inicial + lançamentos realizados vinculados à conta + transferências. Não é saldo bancário consultado. Pagamentos de cartão não debitam automaticamente uma conta.",style=MaterialTheme.typography.bodySmall)
+ Text("Saldo inicial + lançamentos realizados vinculados à conta + transferências. Não é saldo bancário consultado. Novos pagamentos vinculados debitam a conta na data informada. Quitações anteriores sem vínculo não são recalculadas.",style=MaterialTheme.typography.bodySmall)
  OutlinedTextField(dateDraft,{dateDraft=it},label={Text("Posição em (AAAA-MM-DD)")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
  TextButton(enabled=!busy,onClick={val d=runCatching{java.time.LocalDate.parse(dateDraft)}.getOrNull();if(d==null||d>java.time.LocalDate.now()){error="Informe uma data válida até hoje."}else{date=d.toString();reload++;error=""}}){Text("Consultar saldo")}
  if(failed){Text("Falha ao consultar os saldos.");TextButton(onClick={reload++}){Text("Tentar novamente")}}
