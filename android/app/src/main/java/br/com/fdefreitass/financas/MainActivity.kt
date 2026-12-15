@@ -237,6 +237,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    }
    3->{
     PlanningPanel(s,month,revision,catalog)
+    WealthPanel(s,revision)
     CategoryManager(s,catalog,catalogError){catalogRevision++}
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
