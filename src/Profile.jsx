@@ -1,0 +1,11 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {avatarColors,initials} from './profile.js';
+export function ProfileAvatar({profile,size=40}){return <span className="profile-avatar" aria-hidden="true" style={{background:avatarColors[profile.avatar_color]||avatarColors.blue,width:size,height:size}}>{initials(profile.display_name)}</span>}
+export function ProfileDialog({profile,email,save,onClose}){
+ const [name,setName]=useState(profile.display_name),[color,setColor]=useState(profile.avatar_color),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const ref=useRef(null);
+ useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[]);
+ const preview={display_name:name,avatar_color:color};
+ async function submit(e){e.preventDefault();if(busy)return;setBusy(true);setError('');try{await save(name.trim(),color);onClose()}catch{setError('Não foi possível salvar. Confira a conexão e tente novamente.')}finally{setBusy(false)}}
+ return <dialog ref={ref} className="tour-dialog profile-dialog" aria-labelledby="profile-title" onCancel={e=>{e.preventDefault();if(!busy)onClose()}}><section className="profile-content"><div className="section-head"><h2 id="profile-title">Meu perfil</h2><button className="plain" disabled={busy} onClick={onClose}>Fechar</button></div><div className="profile-preview"><ProfileAvatar profile={preview} size={80}/><h3>{name.trim()||'Meu Analista'}</h3><small>{email}</small></div><form onSubmit={submit}><label>Nome de exibição<input maxLength={80} value={name} onChange={e=>setName(e.target.value)} disabled={busy} placeholder="Como podemos chamar você?"/></label><fieldset disabled={busy} className="profile-colors"><legend>Cor do avatar</legend>{Object.entries(avatarColors).map(([key,value],i)=><button key={key} type="button" aria-label={['Azul','Verde','Violeta','Cinza','Âmbar','Rosa'][i]} aria-pressed={color===key} onClick={()=>setColor(key)} style={{background:value}}>{color===key?'✓':''}</button>)}</fieldset><p className="muted">Nome e avatar são sincronizados na sua conta. Seu e-mail de acesso não é alterado nesta tela.</p><button disabled={busy}>{busy?'Salvando…':'Salvar perfil'}</button><p role="alert" className="error">{error}</p></form></section></dialog>
+}
