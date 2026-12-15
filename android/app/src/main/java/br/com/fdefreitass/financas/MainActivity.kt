@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
@@ -41,14 +42,15 @@ class MainActivity:ComponentActivity(){
   Api.init(applicationContext)
   val preferences=getSharedPreferences("analista_visual",MODE_PRIVATE)
   setContent {
-   var dark by remember{mutableStateOf(preferences.getBoolean("dark",false))}
+   var theme by remember{mutableStateOf(preferences.getString("theme",null)?.takeIf{it in listOf("light","dark","system")}?:if(preferences.contains("dark")){if(preferences.getBoolean("dark",false))"dark" else "light"}else "system")}
+   val dark=resolveTheme(theme,isSystemInDarkTheme())
    AnalistaTheme(dark){
-    Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){App(lifecycle,{dark=!dark;preferences.edit().putBoolean("dark",dark).apply()}){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))}}
+    Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){App(lifecycle,theme,{next->theme=next;preferences.edit().putString("theme",next).apply()},{theme=if(dark)"light" else "dark";preferences.edit().putString("theme",theme).apply()}){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://gerenciador-de-despesas.pages.dev")))}}
    }
   }
  }
 }
-@Composable private fun App(lifecycle:Lifecycle,toggleTheme:()->Unit,openWeb:()->Unit){
+@Composable private fun App(lifecycle:Lifecycle,theme:String,onTheme:(String)->Unit,toggleTheme:()->Unit,openWeb:()->Unit){
  var session by remember {mutableStateOf<Session?>(null)}
  var restoring by remember{mutableStateOf(true)}
  var restoreError by remember{mutableStateOf(false)}
@@ -65,7 +67,7 @@ class MainActivity:ComponentActivity(){
    TextButton(onClick={Api.forget();restoreError=false}){Text("Entrar novamente")}
   }
   s==null->Login(openWeb,toggleTheme){session=it}
-  else->key(s.userId){Dashboard(s,lifecycle,toggleTheme){Api.forget();session=null}}
+  else->key(s.userId){Dashboard(s,lifecycle,theme,onTheme){Api.forget();session=null}}
  }
 }
 @Composable private fun Login(openWeb:()->Unit,toggleTheme:()->Unit,onLogin:(Session)->Unit){
@@ -94,7 +96,7 @@ class MainActivity:ComponentActivity(){
  }}
 }
 private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro","credit_card" to "Cartão de crédito","other" to "Outros")
-@Composable private fun Dashboard(s:Session,lifecycle:Lifecycle,toggleTheme:()->Unit,onLogout:()->Unit){
+@Composable private fun Dashboard(s:Session,lifecycle:Lifecycle,theme:String,onTheme:(String)->Unit,onLogout:()->Unit){
  var month by remember{mutableStateOf(YearMonth.now())}
  var data by remember{mutableStateOf<MonthData?>(null)}
  var loadedMonth by remember{mutableStateOf<YearMonth?>(null)}
@@ -124,14 +126,18 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  LaunchedEffect(s.userId,catalogRevision,revision){catalogError="";try{catalog=Api.categoryCatalog(s)}catch(e:CancellationException){throw e}catch(e:Exception){catalogError="Não foi possível carregar as categorias."}}
  val tourPreferences=LocalContext.current.getSharedPreferences("analista_onboarding",android.content.Context.MODE_PRIVATE)
  var tour by rememberSaveable(s.userId){mutableStateOf(!tourPreferences.getBoolean(onboardingKey(s.userId),false))}
- var tab by remember{mutableIntStateOf(0)}
- var hidden by remember{mutableStateOf(false)}
+ val settingsStorage=LocalContext.current.getSharedPreferences("analista_preferences",android.content.Context.MODE_PRIVATE)
+ var prefs by remember(s.userId){mutableStateOf(readDevicePrefs(settingsStorage,s.userId))}
+ var settingsOpen by remember{mutableStateOf(false)}
+ var tab by remember{mutableIntStateOf(prefs.startTab)}
+ var hidden by remember{mutableStateOf(prefs.hideHome)}
+ fun updatePrefs(next:DevicePrefs){val v=normalizedPrefs(next);if(v.hideHome!=prefs.hideHome)hidden=v.hideHome;prefs=v;writeDevicePrefs(settingsStorage,s.userId,v)}
  val scroll=rememberScrollState()
  LaunchedEffect(tab){scroll.scrollTo(0)}
  var search by remember{mutableStateOf("")};var kindFilter by remember{mutableStateOf("")};var statusFilter by remember{mutableStateOf("")};var sourceFilter by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(true)};var saving by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
- val idle by rememberUpdatedState(!loading&&!saving&&draft==null&&deleting==null&&!newSource&&series==null&&cardSettings==null&&payCard==null)
+ val idle by rememberUpdatedState(!loading&&!saving&&draft==null&&deleting==null&&!newSource&&series==null&&cardSettings==null&&payCard==null&&!settingsOpen&&!profileOpen&&!tour)
  fun fail(e:Exception){if(e is ApiError&&e.status==401){onLogout()}else error="Não foi possível concluir. Confira a conexão e tente novamente."}
  LaunchedEffect(month,revision){
   loading=true
@@ -168,7 +174,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
    AnalistaBrand()
    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-    QuickIcon("sun","Alternar tema",toggleTheme,!saving)
+    QuickIcon("settings","Configurações",{settingsOpen=true},!saving)
     QuickIcon("bell","Alertas",{tab=5},!saving)
     QuickIcon("logout","Sair",{scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},!saving&&!loading)
    }
@@ -272,11 +278,12 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    4->{FinancialReportPanel(s,month,revision)}
-   5->{AlertCenter(s,revision)}
+   5->{AlertCenter(s,revision,prefs.alertDays){updatePrefs(prefs.copy(alertDays=it))}}
   }
   Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Spacer(Modifier.height(70.dp))
  }}
+ if(settingsOpen)SettingsDialog(prefs,theme,{updatePrefs(it)},onTheme,profileReady,{settingsOpen=false;profileOpen=true},{settingsOpen=false;tour=true},{settingsOpen=false})
  if(profileOpen)ProfileDialog(s,profile,{profile=it},{profileOpen=false})
  draft?.let{d->EntryDialog(d,sources,catalog,saving,{draft=it},{draft=null},{
   scope.launch{saving=true;error="";try{val card=sources.find{it.id==d.sourceId};val date=if(d.id==null&&d.kind=="expense"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,1,parseCents(d.amount),d.description,d.category,d.subcategory)else{Api.save(s,d);d.date};draft=null;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
