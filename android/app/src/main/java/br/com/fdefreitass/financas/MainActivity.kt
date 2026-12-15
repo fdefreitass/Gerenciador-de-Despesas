@@ -214,7 +214,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
      }
     }
     Text("Faturas e limites",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos. Pagamentos integrais ou parciais debitam a conta escolhida. Uma compra só muda para realizada quando integralmente coberta.",style=MaterialTheme.typography.bodySmall)
+    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Novas compras podem usar fechamento e vencimento automáticos. Datas existentes não são alteradas. Pagamentos integrais ou parciais debitam a conta escolhida. Uma compra só muda para realizada quando integralmente coberta.",style=MaterialTheme.typography.bodySmall)
     if(available&&data?.cards.orEmpty().isEmpty())Text("Cadastre um cartão para consultar suas faturas.")
     if(available)data?.cards.orEmpty().forEach{card->
      Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
@@ -255,13 +255,13 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   Spacer(Modifier.height(70.dp))
  }}
  draft?.let{d->EntryDialog(d,sources,saving,{draft=it},{draft=null},{
-  scope.launch{saving=true;error="";try{Api.save(s,d);draft=null;month=YearMonth.from(java.time.LocalDate.parse(d.date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
+  scope.launch{saving=true;error="";try{val card=sources.find{it.id==d.sourceId};val date=if(d.id==null&&d.kind=="expense"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,1,parseCents(d.amount),d.description,d.category)else{Api.save(s,d);d.date};draft=null;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
  },error)}
  deleting?.let{r->AlertDialog(onDismissRequest={if(!saving)deleting=null},title={Text("Excluir lançamento?")},text={Column{Text(r.description);if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!saving,onClick={scope.launch{saving=true;error="";try{Api.delete(s,r.id);deleting=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Excluir")}},dismissButton={TextButton(onClick={deleting=null},enabled=!saving){Text("Cancelar")}})}
  series?.let{d->SeriesDialog(d,sources,saving,seriesPending,seriesError,{series=it},{series=null;seriesPending=false},{
   scope.launch{
    saving=true;seriesPending=true;seriesError=""
-   try{Api.createSeries(s,d);series=null;seriesPending=false;month=YearMonth.from(java.time.LocalDate.parse(d.date));revision++}
+   try{val card=sources.find{it.id==d.sourceId};val date=if(d.mode=="installment"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,d.count.toInt(),parseCents(d.amount),d.description,d.category)else{Api.createSeries(s,d);d.date};series=null;seriesPending=false;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}
    catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiError&&e.status==401)onLogout() else seriesError="Não foi possível confirmar. Tente novamente com os mesmos dados, ou confira o extrato antes de fechar."}
    finally{saving=false}
   }
@@ -302,7 +302,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
     Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
    }
-   Text(r.category+" · "+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
+   Text(r.category+" · "+(r.purchaseOn?.let{"Compra "+it.split("-").reversed().joinToString("/")+" · Venc. "}?:"")+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
    if(r.seriesIndex!=null)Text((if(r.seriesMode=="installment")"Parcela " else "Recorrência ")+r.seriesIndex+"/"+r.seriesCount,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
    sources.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
    Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned")TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
@@ -311,6 +311,10 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
 }
 @Composable private fun EntryDialog(d:Draft,sources:List<Source>,busy:Boolean,change:(Draft)->Unit,close:()->Unit,save:()->Unit,error:String){
  var invalid by remember{mutableStateOf("")}
+ val card=sources.find{it.id==d.sourceId}
+ val eligible=d.id==null&&d.kind=="expense"&&card?.configuredCard()==true
+ val automatic=eligible&&d.autoCycle
+ val due=if(automatic)cyclePreview(card,d.date) else null
  AlertDialog(onDismissRequest={if(!busy)close()},title={Text(if(d.id==null)"Novo lançamento" else "Editar lançamento")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
    Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy){change(d.copy(kind=it,category=categories.getValue(it).first()))}
@@ -318,11 +322,13 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text("Valor (R$)")},textStyle=MaterialTheme.typography.headlineMedium,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),enabled=!busy)
    Choice("Categoria",d.category,categories.getValue(d.kind).map{it to it},!busy){change(d.copy(category=it))}
    Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived||it.id==d.sourceId}.map{it.id to it.name},!busy){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
-   Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
-   OutlinedTextField(d.date,{change(d.copy(date=it))},label={Text("Data (AAAA-MM-DD)")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   if(eligible)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(d.autoCycle,{change(d.copy(autoCycle=it))},enabled=!busy);Text("Calcular vencimento pelo cartão")}
+   if(!automatic)Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
+   if(automatic)Text(if(due==null)"Confira a data da compra." else "Fatura: "+due.toString()+" · Prevista até a quitação.",style=MaterialTheme.typography.bodySmall)
+   OutlinedTextField(d.date,{change(d.copy(date=it))},label={Text(if(automatic)"Data da compra (AAAA-MM-DD)" else "Data do lançamento (AAAA-MM-DD)")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
    if(invalid.isNotBlank()||error.isNotBlank())Text(invalid.ifBlank{error},color=MaterialTheme.colorScheme.error)
   }
- },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());parseCents(d.amount);java.time.LocalDate.parse(d.date);invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor e data."}}){Text(if(busy)"Salvando…" else "Salvar")}},dismissButton={TextButton(onClick=close,enabled=!busy){Text("Cancelar")}})
+ },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());parseCents(d.amount);java.time.LocalDate.parse(d.date);require(!automatic||due!=null);invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor e data."}}){Text(if(busy)"Salvando…" else "Salvar")}},dismissButton={TextButton(onClick=close,enabled=!busy){Text("Cancelar")}})
 }
 
 @Composable private fun SeriesDialog(d:SeriesDraft,sources:List<Source>,busy:Boolean,pending:Boolean,error:String,change:(SeriesDraft)->Unit,close:()->Unit,save:()->Unit){
@@ -330,6 +336,11 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var confirmClose by remember{mutableStateOf(false)}
  val enabled=!busy&&!pending
  val preview=runCatching{seriesPreview(d)}.getOrDefault("")
+ val card=sources.find{it.id==d.sourceId}
+ val eligible=d.mode=="installment"&&card?.configuredCard()==true
+ val automatic=eligible&&d.autoCycle
+ val first=if(automatic)cyclePreview(card,d.date) else null
+ val last=if(automatic)cyclePreview(card,d.date,(d.count.toIntOrNull()?:0)-1) else null
  fun dismiss(){if(!busy){if(pending)confirmClose=true else close()}}
  AlertDialog(onDismissRequest={dismiss()},title={Text("Parcelamentos e recorrências")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -341,11 +352,13 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    OutlinedTextField(d.count,{change(d.copy(count=it.filter{c->c.isDigit()}.take(2)))},label={Text(if(d.mode=="installment")"Número de parcelas" else "Número de meses")},enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
    Choice("Categoria",d.category,categories.getValue(d.kind).map{it to it},enabled){change(d.copy(category=it))}
    Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived}.map{it.id to it.name},enabled){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
-   OutlinedTextField(d.date,{change(d.copy(date=it))},label={Text("Primeira data (AAAA-MM-DD)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
+   if(eligible)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(d.autoCycle,{change(d.copy(autoCycle=it))},enabled=enabled);Text("Calcular vencimentos pelo cartão")}
+   if(automatic)Text(if(first==null||last==null)"Confira a data e quantidade." else "Primeira fatura: "+first+" · Última: "+last,style=MaterialTheme.typography.bodySmall)
+   OutlinedTextField(d.date,{change(d.copy(date=it))},label={Text(if(automatic)"Data da compra (AAAA-MM-DD)" else "Primeira data (AAAA-MM-DD)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
    if(preview.isNotBlank())Text(preview,fontWeight=FontWeight.Bold)
    if(invalid.isNotBlank()||error.isNotBlank())Text(invalid.ifBlank{error},color=MaterialTheme.colorScheme.error)
   }
- },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());seriesPreview(d);require(java.time.LocalDate.parse(d.date).year in 1900..2100);invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor, quantidade e data."}}){Text(if(busy)"Registrando…" else if(pending)"Tentar novamente" else "Criar")}},dismissButton={TextButton(onClick={dismiss()},enabled=!busy){Text("Fechar")}})
+ },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());seriesPreview(d);require(java.time.LocalDate.parse(d.date).year in 1900..2100);require(!automatic||(first!=null&&last!=null));invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor, quantidade e data."}}){Text(if(busy)"Registrando…" else if(pending)"Tentar novamente" else "Criar")}},dismissButton={TextButton(onClick={dismiss()},enabled=!busy){Text("Fechar")}})
  if(confirmClose)AlertDialog(onDismissRequest={confirmClose=false},title={Text("Confira o extrato")},text={Text("A solicitação pode ter sido registrada. Confira os meses envolvidos antes de criar outra série.")},confirmButton={TextButton(onClick={confirmClose=false;close()}){Text("Fechar mesmo assim")}},dismissButton={TextButton(onClick={confirmClose=false}){Text("Voltar")}})
 }
 
