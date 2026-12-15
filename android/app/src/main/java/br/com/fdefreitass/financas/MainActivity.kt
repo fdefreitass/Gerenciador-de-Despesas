@@ -302,7 +302,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
     Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
    }
-   Text(r.category+" · "+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
+   Text(r.category+" · "+(r.purchaseOn?.let{"Compra "+it.split("-").reversed().joinToString("/")+" · Venc. "}?:"")+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
    if(r.seriesIndex!=null)Text((if(r.seriesMode=="installment")"Parcela " else "Recorrência ")+r.seriesIndex+"/"+r.seriesCount,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
    sources.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
    Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned")TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
