@@ -28,6 +28,8 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontWeight
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -114,6 +116,8 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var catalogError by remember{mutableStateOf("")}
  var catalogRevision by remember{mutableIntStateOf(0)}
  LaunchedEffect(s.userId,catalogRevision,revision){catalogError="";try{catalog=Api.categoryCatalog(s)}catch(e:CancellationException){throw e}catch(e:Exception){catalogError="Não foi possível carregar as categorias."}}
+ val tourPreferences=LocalContext.current.getSharedPreferences("analista_onboarding",android.content.Context.MODE_PRIVATE)
+ var tour by rememberSaveable(s.userId){mutableStateOf(!tourPreferences.getBoolean(onboardingKey(s.userId),false))}
  var tab by remember{mutableIntStateOf(0)}
  var hidden by remember{mutableStateOf(false)}
  val scroll=rememberScrollState()
@@ -144,6 +148,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  fun addEntry(kind:String="expense"){error="";draft=Draft(kind=kind,category=categories.getValue(kind).first(),date=if(month==YearMonth.now())java.time.LocalDate.now().toString() else month.atDay(1).toString())}
  fun editEntry(r:Entry){draft=r.draft()}
  fun settle(r:Entry){scope.launch{saving=true;error="";try{Api.save(s,r.draft().copy(status="settled"));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}
+ if(tour){OnboardingScreen{destination->tourPreferences.edit().putBoolean(onboardingKey(s.userId),true).apply();tour=false;tab=destination};return}
  Scaffold(containerColor=MaterialTheme.colorScheme.background,bottomBar={
   Surface(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=12.dp,vertical=6.dp),shape=RoundedCornerShape(26.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=8.dp){
    NavigationBar(containerColor=Color.Transparent,windowInsets=WindowInsets(0,0,0,0)){
@@ -162,6 +167,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     QuickIcon("logout","Sair",{scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},!saving&&!loading)
    }
   }
+  if(tab==0)TextButton(onClick={tour=true},enabled=!saving){Text("Rever introdução")}
   Text("INTELIGÊNCIA FINANCEIRA PESSOAL",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,letterSpacing=1.2.sp)
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
    Text(listOf("Visão geral","Seu extrato","Contas e cartões","Seu planejamento","Relatórios","Seus alertas")[tab],style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
