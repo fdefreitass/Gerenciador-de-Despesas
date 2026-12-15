@@ -112,6 +112,12 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var seriesError by remember{mutableStateOf("")}
  var sourceName by remember{mutableStateOf("")};var sourceKind by remember{mutableStateOf("bank")}
  var revision by remember{mutableIntStateOf(0)}
+ var profile by remember(s.userId){mutableStateOf(UserProfile())}
+ var profileReady by remember{mutableStateOf(false)}
+ var profileError by remember{mutableStateOf("")}
+ var profileOpen by remember{mutableStateOf(false)}
+ LaunchedEffect(s.userId,revision){profileReady=false;profileError="";try{profile=Api.profile(s);profileReady=true}catch(e:CancellationException){throw e}catch(_:Exception){profileError="Não foi possível carregar o perfil. Atualize a tela."}}
+
  var catalog by remember(s.userId){mutableStateOf(CategoryCatalog())}
  var catalogError by remember{mutableStateOf("")}
  var catalogRevision by remember{mutableIntStateOf(0)}
@@ -167,6 +173,11 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     QuickIcon("logout","Sair",{scope.launch{saving=true;try{Api.logout(s)}catch(e:CancellationException){throw e}catch(_:Exception){}finally{onLogout()}}},!saving&&!loading)
    }
   }
+  if(tab==0)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+   Text(profileGreeting(profile.name),style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+   TextButton(onClick={profileOpen=true},enabled=profileReady&&!saving){ProfileAvatar(profile);Spacer(Modifier.width(6.dp));Text("Perfil")}
+  }
+  if(tab==0&&profileError.isNotBlank())Text(profileError,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
   if(tab==0)TextButton(onClick={tour=true},enabled=!saving){Text("Rever introdução")}
   Text("INTELIGÊNCIA FINANCEIRA PESSOAL",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,letterSpacing=1.2.sp)
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
@@ -266,6 +277,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Spacer(Modifier.height(70.dp))
  }}
+ if(profileOpen)ProfileDialog(s,profile,{profile=it},{profileOpen=false})
  draft?.let{d->EntryDialog(d,sources,catalog,saving,{draft=it},{draft=null},{
   scope.launch{saving=true;error="";try{val card=sources.find{it.id==d.sourceId};val date=if(d.id==null&&d.kind=="expense"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,1,parseCents(d.amount),d.description,d.category,d.subcategory)else{Api.save(s,d);d.date};draft=null;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
  },error)}

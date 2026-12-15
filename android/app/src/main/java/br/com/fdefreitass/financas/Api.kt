@@ -266,4 +266,15 @@ object Api {
   require(JSONArray(request("/rest/v1/goal_contributions?id=eq."+id+"&goal_id=eq."+goal+"&user_id=eq."+s.userId,"DELETE",valid(s))).length()==1)
  }
 
+ suspend fun profile(s:Session):UserProfile{
+  val rows=JSONArray(request("/rest/v1/user_profiles?select=display_name,avatar_color&user_id=eq."+s.userId,token=valid(s)))
+  return if(rows.length()==0)UserProfile() else rows.getJSONObject(0).let{UserProfile(it.getString("display_name"),it.getString("avatar_color"))}
+ }
+ suspend fun profileEmail(s:Session):String=JSONObject(request("/auth/v1/user",token=valid(s))).optString("email","")
+ suspend fun saveProfile(s:Session,name:String,color:String):UserProfile{
+  require(name.trim().length<=80&&color in profileColors.keys)
+  val j=JSONObject(request("/rest/v1/rpc/save_profile_v132","POST",valid(s),JSONObject().put("p_name",name.trim()).put("p_color",color)))
+  return UserProfile(j.getString("display_name"),j.getString("avatar_color"))
+ }
+
 }
