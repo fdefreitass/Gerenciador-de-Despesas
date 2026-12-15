@@ -237,4 +237,16 @@ object Api {
   require(JSONArray(result).length()==1)
  }
 
+ suspend fun wealth(s:Session):JSONObject=JSONObject(request("/rest/v1/rpc/wealth_overview_v125","POST",valid(s),JSONObject()))
+ suspend fun snapshotWealth(s:Session){request("/rest/v1/rpc/save_wealth_snapshot_v125","POST",valid(s),JSONObject())}
+ suspend fun saveWealthItem(s:Session,id:String?,kind:String,name:String,cents:Long){
+  require(kind in listOf("asset","investment","debt")&&name.trim().length in 1..80&&cents in 0L..99999999999L)
+  val body=JSONObject().put("name",name.trim()).put("value_cents",cents)
+  if(id==null)request("/rest/v1/wealth_items","POST",valid(s),body.put("user_id",s.userId).put("kind",kind))
+  else require(JSONArray(request("/rest/v1/wealth_items?id=eq."+id+"&user_id=eq."+s.userId,"PATCH",valid(s),body)).length()==1)
+ }
+ suspend fun archiveWealthItem(s:Session,id:String,archived:Boolean){
+  require(JSONArray(request("/rest/v1/wealth_items?id=eq."+id+"&user_id=eq."+s.userId,"PATCH",valid(s),JSONObject().put("archived",archived))).length()==1)
+ }
+
 }
