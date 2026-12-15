@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {defaults,normalizePrefs,readPrefs,writePrefs,readTheme,resolvedDark} from './preferences.js';
+test('invalid preferences fallback',()=>assert.deepEqual(normalizePrefs({hideHome:'true',startTab:'bad',alertDays:99}),defaults));
+test('preferences isolated by user',()=>{const m=new Map(),s={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};writePrefs(s,'a',{hideHome:true,startTab:'accounts',alertDays:15});assert.deepEqual(readPrefs(s,'a'),{hideHome:true,startTab:'accounts',alertDays:15});assert.deepEqual(readPrefs(s,'b'),defaults)});
+test('invalid storage nonfatal',()=>{const s={getItem(){throw Error()},setItem(){throw Error()}};assert.deepEqual(readPrefs(s,'a'),defaults);assert.equal(writePrefs(s,'a',defaults),false);assert.equal(readTheme(s),'system')});
+test('theme resolution',()=>{assert.equal(resolvedDark('system',true),true);assert.equal(resolvedDark('light',true),false);assert.equal(resolvedDark('dark',false),true)});
