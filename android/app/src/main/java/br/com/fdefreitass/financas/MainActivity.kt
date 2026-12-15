@@ -201,7 +201,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
    }
    2->{
     AccountPositionPanel(s,revision)
-    LinkedPaymentHistory(s,revision)
+    LinkedPaymentHistory(s,revision){revision++}
     Text("Cadastre apenas nomes dos meios de pagamento, sem senhas ou números de cartão.")
     Button(onClick={sourceName="";sourceKind="bank";newSource=true},enabled=available&&!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar conta ou cartão")}
     if(available&&sources.isEmpty())Text("Você ainda não cadastrou meios de pagamento.")
@@ -214,19 +214,19 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
      }
     }
     Text("Faturas e limites",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos. Novas quitações vinculadas debitam a conta escolhida.",style=MaterialTheme.typography.bodySmall)
+    Text("Use o vencimento de cada parcela como data do lançamento. As faturas são estimativas por mês. Fechamento e vencimento cadastrados são informativos. Pagamentos integrais ou parciais debitam a conta escolhida. Uma compra só muda para realizada quando integralmente coberta.",style=MaterialTheme.typography.bodySmall)
     if(available&&data?.cards.orEmpty().isEmpty())Text("Cadastre um cartão para consultar suas faturas.")
     if(available)data?.cards.orEmpty().forEach{card->
      Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
       Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
        Text(card.name+if(card.archived)" · Arquivado" else "",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
        Text(money(card.total),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-       Text("Em aberto: "+money(card.pending)+" · Realizado: "+money(card.settled))
+       Text("Em aberto: "+money(card.pending)+" · Pago/realizado: "+money(card.settled))
        Text("Compromissos previstos em todos os meses: "+money(card.planned),style=MaterialTheme.typography.bodySmall)
        card.limit?.let{limit->Text("Limite cadastrado: "+money(limit));Text("Diferença estimada: "+money(limit-card.planned));Text("Não é o limite disponível informado pelo banco.",style=MaterialTheme.typography.bodySmall)}
        if(card.closing!=null&&card.due!=null)Text("Fechamento dia "+card.closing+" · Vencimento dia "+card.due,style=MaterialTheme.typography.bodySmall)
        OutlinedButton(onClick={cardError="";cardSettings=card;cardLimit=card.limit?.let{java.math.BigDecimal.valueOf(it,2).toPlainString().replace('.',',')}?:"";cardClosing=card.closing?.toString()?:"";cardDue=card.due?.toString()?:""},enabled=!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("Configurar cartão")}
-       if(card.pending>0)Button(onClick={cardError="";payCard=card},enabled=!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("Registrar pagamento integral")}
+       if(card.pending>0)Button(onClick={cardError="";payCard=card},enabled=!saving&&!loading,modifier=Modifier.fillMaxWidth()){Text("Registrar pagamento")}
       }
      }
     }
