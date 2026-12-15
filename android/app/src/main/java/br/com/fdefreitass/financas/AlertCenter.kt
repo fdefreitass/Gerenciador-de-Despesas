@@ -9,8 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
-@Composable fun AlertCenter(s:Session,revision:Int){
- var days by remember{mutableIntStateOf(7)}
+@Composable fun AlertCenter(s:Session,revision:Int,days:Int,onDays:(Int)->Unit){
  var priorityOnly by remember{mutableStateOf(false)}
  var expanded by remember{mutableStateOf(false)}
  var retry by remember{mutableIntStateOf(0)}
@@ -34,7 +33,7 @@ import kotlinx.coroutines.CancellationException
    if(expanded){
     Text("Antecedência dos vencimentos",style=MaterialTheme.typography.labelLarge)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-     listOf(3,7,15).forEach{n->FilterChip(selected=days==n,onClick={days=n},label={Text(n.toString()+" dias")},modifier=Modifier.weight(1f))}
+     listOf(3,7,15).forEach{n->FilterChip(selected=days==n,onClick={onDays(n)},label={Text(n.toString()+" dias")},modifier=Modifier.weight(1f))}
     }
     FilterChip(selected=priorityOnly,onClick={priorityOnly=!priorityOnly},label={Text("Somente prioritários")})
     TextButton(onClick={retry++}){Text("Atualizar")}
