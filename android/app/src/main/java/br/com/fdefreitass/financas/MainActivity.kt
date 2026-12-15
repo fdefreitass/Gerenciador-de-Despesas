@@ -110,6 +110,10 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  var seriesError by remember{mutableStateOf("")}
  var sourceName by remember{mutableStateOf("")};var sourceKind by remember{mutableStateOf("bank")}
  var revision by remember{mutableIntStateOf(0)}
+ var catalog by remember(s.userId){mutableStateOf(CategoryCatalog())}
+ var catalogError by remember{mutableStateOf("")}
+ var catalogRevision by remember{mutableIntStateOf(0)}
+ LaunchedEffect(s.userId,catalogRevision,revision){catalogError="";try{catalog=Api.categoryCatalog(s)}catch(e:CancellationException){throw e}catch(e:Exception){catalogError="Não foi possível carregar as categorias."}}
  var tab by remember{mutableIntStateOf(0)}
  var hidden by remember{mutableStateOf(false)}
  val scroll=rememberScrollState()
@@ -232,7 +236,8 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     }
    }
    3->{
-    PlanningPanel(s,month,revision)
+    PlanningPanel(s,month,revision,catalog)
+    CategoryManager(s,catalog,catalogError){catalogRevision++}
     ProjectionPanel(s,month,revision)
     Text("Despesas por categoria",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     Metric("Despesas previstas e realizadas",if(available)money(expenses) else "—",MaterialTheme.colorScheme.primary,Modifier.fillMaxWidth())
@@ -254,11 +259,11 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
   Text("Homologação · utilize apenas dados fictícios.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Spacer(Modifier.height(70.dp))
  }}
- draft?.let{d->EntryDialog(d,sources,saving,{draft=it},{draft=null},{
-  scope.launch{saving=true;error="";try{val card=sources.find{it.id==d.sourceId};val date=if(d.id==null&&d.kind=="expense"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,1,parseCents(d.amount),d.description,d.category)else{Api.save(s,d);d.date};draft=null;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
+ draft?.let{d->EntryDialog(d,sources,catalog,saving,{draft=it},{draft=null},{
+  scope.launch{saving=true;error="";try{val card=sources.find{it.id==d.sourceId};val date=if(d.id==null&&d.kind=="expense"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,1,parseCents(d.amount),d.description,d.category,d.subcategory)else{Api.save(s,d);d.date};draft=null;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}
  },error)}
  deleting?.let{r->AlertDialog(onDismissRequest={if(!saving)deleting=null},title={Text("Excluir lançamento?")},text={Column{Text(r.description);if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!saving,onClick={scope.launch{saving=true;error="";try{Api.delete(s,r.id);deleting=null;revision++}catch(e:CancellationException){throw e}catch(e:Exception){fail(e)}finally{saving=false}}}){Text("Excluir")}},dismissButton={TextButton(onClick={deleting=null},enabled=!saving){Text("Cancelar")}})}
- series?.let{d->SeriesDialog(d,sources,saving,seriesPending,seriesError,{series=it},{series=null;seriesPending=false},{
+ series?.let{d->SeriesDialog(d,sources,catalog,saving,seriesPending,seriesError,{series=it},{series=null;seriesPending=false},{
   scope.launch{
    saving=true;seriesPending=true;seriesError=""
    try{val card=sources.find{it.id==d.sourceId};val date=if(d.mode=="installment"&&d.autoCycle&&card?.configuredCard()==true)Api.createCardPurchase(s,d.requestId,card,d.date,d.count.toInt(),parseCents(d.amount),d.description,d.category)else{Api.createSeries(s,d);d.date};series=null;seriesPending=false;month=YearMonth.from(java.time.LocalDate.parse(date));revision++}
@@ -302,14 +307,14 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
     Text(r.description,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
     Text((if(r.kind=="expense")"−" else "+")+money(r.cents),color=if(r.kind=="expense")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
    }
-   Text(r.category+" · "+(r.purchaseOn?.let{"Compra "+it.split("-").reversed().joinToString("/")+" · Venc. "}?:"")+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
+   Text(r.category+(r.subcategory?.let{" / "+it}?:"")+" · "+(r.purchaseOn?.let{"Compra "+it.split("-").reversed().joinToString("/")+" · Venc. "}?:"")+r.date.split("-").reversed().joinToString("/")+" · "+if(r.status=="planned")"Previsto" else "Realizado",style=MaterialTheme.typography.bodySmall)
    if(r.seriesIndex!=null)Text((if(r.seriesMode=="installment")"Parcela " else "Recorrência ")+r.seriesIndex+"/"+r.seriesCount,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
    sources.find{it.id==r.sourceId}?.let{Text(it.name,style=MaterialTheme.typography.bodySmall)}
    Row{TextButton(onClick=onEdit,enabled=enabled){Text("Editar")};if(r.status=="planned")TextButton(onClick=onSettle,enabled=enabled){Text("Realizar")};TextButton(onClick=onDelete,enabled=enabled){Text("Excluir")}}
   }
  }
 }
-@Composable private fun EntryDialog(d:Draft,sources:List<Source>,busy:Boolean,change:(Draft)->Unit,close:()->Unit,save:()->Unit,error:String){
+@Composable private fun EntryDialog(d:Draft,sources:List<Source>,catalog:CategoryCatalog,busy:Boolean,change:(Draft)->Unit,close:()->Unit,save:()->Unit,error:String){
  var invalid by remember{mutableStateOf("")}
  val card=sources.find{it.id==d.sourceId}
  val eligible=d.id==null&&d.kind=="expense"&&card?.configuredCard()==true
@@ -317,10 +322,11 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  val due=if(automatic)cyclePreview(card,d.date) else null
  AlertDialog(onDismissRequest={if(!busy)close()},title={Text(if(d.id==null)"Novo lançamento" else "Editar lançamento")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
-   Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy){change(d.copy(kind=it,category=categories.getValue(it).first()))}
+   Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),!busy){change(d.copy(kind=it,category=categories.getValue(it).first(),subcategory=null))}
    OutlinedTextField(d.description,{change(d.copy(description=it.take(120)))},label={Text("Descrição")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
    OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text("Valor (R$)")},textStyle=MaterialTheme.typography.headlineMedium,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),enabled=!busy)
-   Choice("Categoria",d.category,categories.getValue(d.kind).map{it to it},!busy){change(d.copy(category=it))}
+   Choice("Categoria",d.category,categoryNames(d.kind,catalog,d.category).map{it to it},!busy){change(d.copy(category=it,subcategory=null))}
+   Choice("Subcategoria (opcional)",d.subcategory?:"",listOf("" to "Sem subcategoria")+subNames(d.kind,d.category,catalog,d.subcategory).map{it to it},!busy){change(d.copy(subcategory=it.ifBlank{null}))}
    Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived||it.id==d.sourceId}.map{it.id to it.name},!busy){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
    if(eligible)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(d.autoCycle,{change(d.copy(autoCycle=it))},enabled=!busy);Text("Calcular vencimento pelo cartão")}
    if(!automatic)Choice("Situação",d.status,listOf("settled" to "Realizado","planned" to "Previsto"),!busy){change(d.copy(status=it))}
@@ -331,7 +337,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  },confirmButton={TextButton(enabled=!busy,onClick={try{require(d.description.isNotBlank());parseCents(d.amount);java.time.LocalDate.parse(d.date);require(!automatic||due!=null);invalid="";save()}catch(_:Exception){invalid="Confira descrição, valor e data."}}){Text(if(busy)"Salvando…" else "Salvar")}},dismissButton={TextButton(onClick=close,enabled=!busy){Text("Cancelar")}})
 }
 
-@Composable private fun SeriesDialog(d:SeriesDraft,sources:List<Source>,busy:Boolean,pending:Boolean,error:String,change:(SeriesDraft)->Unit,close:()->Unit,save:()->Unit){
+@Composable private fun SeriesDialog(d:SeriesDraft,sources:List<Source>,catalog:CategoryCatalog,busy:Boolean,pending:Boolean,error:String,change:(SeriesDraft)->Unit,close:()->Unit,save:()->Unit){
  var invalid by remember{mutableStateOf("")}
  var confirmClose by remember{mutableStateOf(false)}
  val enabled=!busy&&!pending
@@ -345,12 +351,13 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  AlertDialog(onDismissRequest={dismiss()},title={Text("Parcelamentos e recorrências")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("De 2 a 60 lançamentos mensais previstos. Cada item pode ser editado ou excluído separadamente.",style=MaterialTheme.typography.bodySmall)
-   Choice("Modalidade",d.mode,listOf("installment" to "Compra parcelada","recurring" to "Lançamento recorrente"),enabled){change(d.copy(mode=it,kind="expense",category="Alimentação"))}
-   if(d.mode=="recurring")Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),enabled){change(d.copy(kind=it,category=categories.getValue(it).first()))}
+   Choice("Modalidade",d.mode,listOf("installment" to "Compra parcelada","recurring" to "Lançamento recorrente"),enabled){change(d.copy(mode=it,kind="expense",category="Alimentação",subcategory=null))}
+   if(d.mode=="recurring")Choice("Tipo",d.kind,listOf("expense" to "Despesa","income" to "Receita"),enabled){change(d.copy(kind=it,category=categories.getValue(it).first(),subcategory=null))}
    OutlinedTextField(d.description,{change(d.copy(description=it.take(120)))},label={Text("Descrição")},enabled=enabled,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(d.amount,{change(d.copy(amount=it))},label={Text(if(d.mode=="installment")"Valor total (R$)" else "Valor mensal (R$)")},enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
    OutlinedTextField(d.count,{change(d.copy(count=it.filter{c->c.isDigit()}.take(2)))},label={Text(if(d.mode=="installment")"Número de parcelas" else "Número de meses")},enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
-   Choice("Categoria",d.category,categories.getValue(d.kind).map{it to it},enabled){change(d.copy(category=it))}
+   Choice("Categoria",d.category,categoryNames(d.kind,catalog,d.category).map{it to it},enabled){change(d.copy(category=it,subcategory=null))}
+   Choice("Subcategoria (opcional)",d.subcategory?:"",listOf("" to "Sem subcategoria")+subNames(d.kind,d.category,catalog,d.subcategory).map{it to it},enabled){change(d.copy(subcategory=it.ifBlank{null}))}
    Choice("Conta ou cartão",d.sourceId?:"",listOf("" to "Sem vínculo")+sources.filter{!it.archived}.map{it.id to it.name},enabled){change(d.copy(sourceId=it.takeIf{v->v.isNotEmpty()}))}
    if(eligible)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(d.autoCycle,{change(d.copy(autoCycle=it))},enabled=enabled);Text("Calcular vencimentos pelo cartão")}
    if(automatic)Text(if(first==null||last==null)"Confira a data e quantidade." else "Primeira fatura: "+first+" · Última: "+last,style=MaterialTheme.typography.bodySmall)
@@ -405,7 +412,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  }
 }
 
-@Composable private fun PlanningPanel(s:Session,month:YearMonth,revision:Int){
+@Composable private fun PlanningPanel(s:Session,month:YearMonth,revision:Int,catalog:CategoryCatalog){
  val scope=rememberCoroutineScope()
  var reload by remember{mutableIntStateOf(0)}
  var data by remember(month,revision,reload){mutableStateOf<Planning?>(null)}
@@ -441,7 +448,7 @@ private val sourceTypes=listOf("bank" to "Conta bancária","cash" to "Dinheiro",
  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()){
   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
    Text("Orçamento mensal",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-   Choice("Categoria",category,categories.getValue("expense").map{it to it},!busy){category=it}
+   Choice("Categoria",category,categoryNames("expense",catalog,category).map{it to it},!busy){category=it}
    OutlinedTextField(limit,{limit=it},label={Text("Limite mensal (R$)")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
    Button(enabled=!busy&&limit.isNotBlank(),onClick={act{Api.saveBudget(s,month,category,parseCents(limit));limit=""}},modifier=Modifier.fillMaxWidth()){Text("Salvar orçamento")}
   }
